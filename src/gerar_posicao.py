@@ -366,7 +366,8 @@ def gerar(cfg, M, hoje, saida):
     ym1, ym2 = yms[0], yms[-1]
     t1, t2 = totais[ym1], totais[ym2]
     entra = sum(f["ent"] for f in M["fluxo"]); sai = sum(f["sai"] for f in M["fluxo"])
-    hoje_sai = next((f["sai"] for f in M["fluxo"] if f["dia"] == hoje), 0)
+    # o que já foi pago hoje (lançado no Omie, "realizado s/ extrato") não é mais pagamento a aprovar
+    hoje_sai = sum(v for f in M["fluxo"] if f["dia"] == hoje for n, _, v in f["itens"]["sai"] if "realizado" not in n)
     sumario = f"""<div class="chapter-num">— 01 —</div>
     <h2 class="editorial">O caixa de {MESES[hoje.month-1]} <span class="light">em</span><br><span class="orange">quatro vetores.</span></h2>
     <p class="lede">Faturamento dos dois meses, caixa documentado nos extratos e para onde ele vai até {M['fim'].strftime('%d/%m')}.</p>

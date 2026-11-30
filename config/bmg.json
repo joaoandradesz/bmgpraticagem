@@ -20,22 +20,22 @@
   "saldos_documentados": [
     {
       "conta": "1922566704",
-      "data": "2026-11-10",
-      "valor": 435523.42,
-      "documento": "Entradas_Saidas_ag8907cc987831_10-11-26.pdf"
+      "data": "2026-11-30",
+      "valor": 1172273.41,
+      "documento": "Entradas_Saidas_ag8907cc987831_30-11-26.pdf"
     },
     {
       "conta": "1806390885",
-      "data": "2026-11-10",
-      "valor": 951213.52,
-      "documento": "Extrato-10-10-2026-a-10-11-2026-PDF.pdf"
+      "data": "2026-11-30",
+      "valor": 1043140.89,
+      "documento": "Extrato-30-10-2026-a-30-11-2026-PDF.pdf"
     }
   ],
   "meses_faturamento": [
     "2026-10",
     "2026-11"
   ],
-  "fluxo_ate": "2026-11-30",
+  "fluxo_ate": "2026-12-31",
   "saidas_fora_do_omie": [],
   "estimativas": {},
   "categorias": {

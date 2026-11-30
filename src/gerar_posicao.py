@@ -110,6 +110,7 @@ def ler_boletos_banco():
 def montar(cfg, D, hoje, saldos_omie):
     cli = {c["codigo_cliente_omie"]: (c.get("nome_fantasia") or c.get("razao_social") or "").strip() for c in D["CLI"]}
     wp = ler_webpilot()
+    por_rps = {w["rps"]: nf for nf, w in wp.items()}
     d0 = max(d(s["data"]) for s in cfg["saldos_documentados"])
     fim = d(cfg["fluxo_ate"])
     caixa0 = sum(s["valor"] for s in cfg["saldos_documentados"])
@@ -121,9 +122,13 @@ def montar(cfg, D, hoje, saldos_omie):
         if c["cStatus"] == "CANCELADO":
             continue
         nf = str(c.get("cNumDocFiscal") or "")
+        # avulso lançado no lugar de NF ainda não importada: a observação traz o "seu número" do boleto, que é o RPS do Webpilot
+        m = None if nf else re.search(r"(?:seu numero|boleto) (\d+)", c.get("observacao") or "")
+        if m and m.group(1) in por_rps:
+            nf = por_rps[m.group(1)]
         w = wp.get(nf, {})
         baixas = t.get("lancamentos", [])
-        x = dict(id=c["nCodTitulo"], nf=nf, rps=rps_de(c.get("cNumTitulo")), emis=d(c["dDtEmissao"]), venc=d(c["dDtVenc"]),
+        x = dict(id=c["nCodTitulo"], nf=nf, rps=rps_de(c.get("cNumTitulo")) or (m and m.group(1)), emis=w["emis"] if m and w else d(c["dDtEmissao"]), venc=d(c["dDtVenc"]),
                  prev=d(c.get("dDtPrevisao") or c["dDtVenc"]), status=c["cStatus"], liq=round(r["nValPago"] if c["cStatus"] == "RECEBIDO" else r["nValLiquido"] + r["nValAberto"], 2),
                  aberto=r["nValAberto"], cliente=w.get("cliente") or cli.get(c["nCodCliente"], "?"), navio=w.get("navio") or "—",
                  cnpj=dig(c.get("cCPFCNPJCliente")), receb=max((d(l["dDtLanc"]) for l in baixas), default=None))

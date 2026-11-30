@@ -239,39 +239,59 @@ def montar(cfg, D, hoje, saldos_omie):
 
 
 # ------------------------------------------------------------------ html
-# ---- provisão de IRPJ/CSLL (Lucro Presumido, serviço; João, 30/11/2026)
-# Mesma regra do modelo validado da Praticagem PE: presunção de 32%, IRPJ 15% + adicional de 10% sobre o que passar
-# de R$ 60 mil no trimestre, CSLL 9%, menos o IR e a CSLL retidos nas notas. Base: NFS-e pela EMISSÃO — pela emissão
-# o 3º tri dá 624.581,32 contra 633.511,17 pagos; pelo crédito no extrato dá 564.038,06 (mais longe).
-# ponytail: nota sem retenção no Omie (avulso) ou só no Webpilot entra pelo líquido, convertida para bruto pela média
-# de 2026; quando a nota for importada no Omie, o bruto e as retenções passam a ser os dela.
+# ---- projeção de IRPJ/CSLL (Lucro Presumido, serviço; João, 30/11/2026). Só para programação de caixa: a guia é da JFS.
+# Regra conferida contra os demonstrativos ECF da JFS de 2026 (P200-P500): 2º e 3º tri batem ao centavo, 1º fica 0,02% abaixo.
+#  - base = receita bruta RECEBIDA no trimestre (regime de caixa): por baixa, o bruto da nota na proporção do que entrou em
+#    dinheiro, sem juros; baixa só por desconto (sem dinheiro) não entra. Retenções de IR e CSLL na mesma proporção.
+#  - presunção 32% até R$ 1,25 mi no trimestre e 35,2% acima (LC 224/2025, +10%); na CSLL o acréscimo vale do 2º tri em diante.
+#  - IRPJ 15% + adicional 10% sobre o que passar de R$ 60 mil; CSLL 9%; menos IR e CSLL retidos.
+#  - "demais receitas" (rendimento) da JFS não estão no Omie (1º tri 1.460,24; 2º tri 941,00) e ficam fora.
+# ponytail: recebimento de nota sem retenção no Omie (avulso, NF não importada) vira bruto pela média de 2026; o mês
+# ainda por receber entra pela previsão dos títulos a receber (marcado "previsto").
 VENC_IR = {1: "30/04", 2: "31/07", 3: "31/10", 4: "31/01"}
+LIM_LC224 = 1250000.0
 def provisao_ir(D, tit, hoje):
     ano = hoje.year
     reten = lambda c: sum(c.get(k) or 0 for k in ("nValorIR", "nValorCSLL", "nValorPIS", "nValorCOFINS", "nValorINSS", "nValorISS"))
     com = [t["cabecTitulo"] for t in D["R"] if t["cabecTitulo"]["cStatus"] != "CANCELADO" and d(t["cabecTitulo"]["dDtEmissao"]).year == ano
            and (t["cabecTitulo"].get("nValorIR") or 0) > 0]
     bruto = sum(c["nValorTitulo"] for c in com)
-    k_bruto = bruto / (bruto - sum(reten(c) for c in com))
-    k_ir = sum(c["nValorIR"] for c in com) / bruto
+    k_bruto = bruto / (bruto - sum(reten(c) for c in com)); k_ir = sum(c["nValorIR"] for c in com) / bruto
     k_cs = sum(c.get("nValorCSLL") or 0 for c in com) / bruto
-    Q = {q: dict(base=0.0, ir=0.0, cs=0.0, est=0.0) for q in (1, 2, 3, 4)}
-    MS = {m: dict(base=0.0, ir=0.0, cs=0.0, est=0.0) for m in range(1, 13)}
+    MS = {m: dict(base=0.0, ir=0.0, cs=0.0, est=0.0, prev=0.0) for m in range(1, 13)}
+    def soma(m, base, ir, cs, est=0.0, prev=0.0):
+        a = MS[m]; a["base"] += base; a["ir"] += ir; a["cs"] += cs; a["est"] += est; a["prev"] += prev
+    baixas = set()
+    for t in D["R"]:
+        c = t["cabecTitulo"]
+        if c["cStatus"] == "CANCELADO" or not str(c.get("cCodCateg") or (c.get("aCodCateg") or [{}])[0].get("cCodCateg")).startswith("1.01"):
+            continue
+        liq = c["nValorTitulo"] - reten(c)
+        for l in t.get("lancamentos", []):
+            baixas.add(l.get("nIdLancCC"))
+            dl = d(l["dDtLanc"])
+            if dl.year != ano or l["nValLanc"] <= 0 or not liq:
+                continue
+            f = (l["nValLanc"] - (l.get("nJuros") or 0) - (l.get("nMulta") or 0) + (l.get("nDesconto") or 0)) / liq
+            if (c.get("nValorIR") or 0) > 0:
+                soma(dl.month, c["nValorTitulo"] * f, c["nValorIR"] * f, (c.get("nValorCSLL") or 0) * f)
+            else:
+                b = c["nValorTitulo"] * f * k_bruto; soma(dl.month, b, b * k_ir, b * k_cs, est=b)
+    for x in D["L"]:  # recebimento de nota que está no extrato mas não na baixa de título do cache
+        dl = d(x["cabecalho"]["dDtLanc"])
+        if dl.year == ano and x["diversos"]["cNatureza"] == "R" and str(x["detalhes"].get("cCodCateg") or "").startswith("1.01") \
+                and x["nCodLanc"] not in baixas and x["diversos"].get("cOrigem") not in ("TRAR",):
+            b = x["cabecalho"]["nValorLanc"] * k_bruto; soma(dl.month, b, b * k_ir, b * k_cs, est=b)
     por_id = {t["cabecTitulo"]["nCodTitulo"]: t["cabecTitulo"] for t in D["R"]}
-    for t in tit:
-        if t["emis"].year != ano:
+    for t in tit:  # o que ainda vai entrar no ano: previsão dos títulos em aberto
+        if t["status"] == "RECEBIDO" or not t["aberto"] or t["prev"].year != ano or t["prev"] <= hoje:
             continue
         c = por_id.get(t["id"])
         if c and (c.get("nValorIR") or 0) > 0:
-            if not str(c.get("cCodCateg") or (c.get("aCodCateg") or [{}])[0].get("cCodCateg")).startswith("1.01"):
-                continue
-            v = dict(base=c["nValorTitulo"], ir=c["nValorIR"], cs=c.get("nValorCSLL") or 0, est=0.0)
+            f = t["aberto"] / (c["nValorTitulo"] - reten(c)); b = c["nValorTitulo"] * f
+            soma(t["prev"].month, b, c["nValorIR"] * f, (c.get("nValorCSLL") or 0) * f, prev=b)
         else:
-            b = t["liq"] * k_bruto
-            v = dict(base=b, ir=b * k_ir, cs=b * k_cs, est=b)
-        for acc in (Q[(t["emis"].month - 1) // 3 + 1], MS[t["emis"].month]):
-            for k in v:
-                acc[k] += v[k]
+            b = t["aberto"] * k_bruto; soma(t["prev"].month, b, b * k_ir, b * k_cs, est=b, prev=b)
     pagos = collections.defaultdict(float)
     for x in D["L"]:
         det = x["detalhes"]
@@ -284,17 +304,22 @@ def provisao_ir(D, tit, hoje):
                     pagos[q] += a["nValor"]
     out = []
     for q in (1, 2, 3, 4):
-        x = Q[q]; pres = 0.32 * x["base"]; adic = 0.10 * max(0.0, pres - 60000)
-        # meses: o adicional é do trimestre (acima de R$ 60 mil) e vai para cada mês na proporção da base; a soma dos meses é o trimestre
+        ms = [MS[m] for m in range(3 * q - 2, 3 * q + 1)]
+        B = sum(a["base"] for a in ms)
+        pres_ir = 0.32 * min(B, LIM_LC224) + 0.352 * max(0.0, B - LIM_LC224)
+        pres_cs = pres_ir if q >= 2 else 0.32 * B
+        adic = 0.10 * max(0.0, pres_ir - 60000)
         meses = []
-        for m in range(3 * q - 2, 3 * q + 1):
-            y = MS[m]; pm = 0.32 * y["base"]; ad = adic * (y["base"] / x["base"]) if x["base"] else 0.0
-            ir_m = round(0.15 * pm + ad - y["ir"], 2); cs_m = round(0.09 * pm - y["cs"], 2)
-            meses.append(dict(m=m, base=round(y["base"], 2), est=round(y["est"], 2), irret=round(y["ir"], 2), csret=round(y["cs"], 2),
-                              adic=round(ad, 2), irpj=round(ir_m, 2), csll=round(cs_m, 2), total=round(ir_m + cs_m, 2)))
+        for m, y in zip(range(3 * q - 2, 3 * q + 1), ms):
+            w = y["base"] / B if B else 0.0
+            ir_m = round(0.15 * pres_ir * w + adic * w - y["ir"], 2); cs_m = round(0.09 * pres_cs * w - y["cs"], 2)
+            meses.append(dict(m=m, base=round(y["base"], 2), est=round(y["est"], 2), prev=round(y["prev"], 2), irret=round(y["ir"], 2),
+                              csret=round(y["cs"], 2), lc224=round((pres_ir - 0.32 * B) * w, 2), adic=round(adic * w, 2),
+                              irpj=ir_m, csll=cs_m, total=round(ir_m + cs_m, 2)))
         irpj = round(sum(z["irpj"] for z in meses), 2); csll = round(sum(z["csll"] for z in meses), 2)
-        out.append(dict(q=q, venc=VENC_IR[q] + "/" + str(ano + (1 if q == 4 else 0)), base=round(x["base"], 2), est=round(x["est"], 2),
-                        irpj=round(irpj, 2), csll=round(csll, 2), total=round(irpj + csll, 2), pago=round(pagos[q], 2) or None, meses=meses))
+        out.append(dict(q=q, venc=VENC_IR[q] + "/" + str(ano + (1 if q == 4 else 0)), base=round(B, 2), est=round(sum(a["est"] for a in ms), 2),
+                        prev=round(sum(a["prev"] for a in ms), 2), irpj=irpj, csll=csll, total=round(irpj + csll, 2),
+                        pago=round(pagos[q], 2) or None, meses=meses))
     return out
 
 def logo(tipo):
@@ -507,7 +532,7 @@ def gerar_painel(cfg, M, hoje, saida, D):
         a["v"] += r["v"]; a["n"] += 1
     rec = [dict(dia=a["dia"], forn=a["forn"], val=br(a["v"]) + (f" ({a['n']}×)" if a["n"] > 1 else ""), obs=a["obs"] + (" · valor estimado" if a["tag"] else ""), conta=a["conta"], tag=a["tag"]) for a in agg.values()]
     ir = provisao_ir(D, M["tit"], hoje)
-    var = [dict(r, val=f"proj. {br(ir[3]['total'])}", obs=f"4º tri até {dm(hoje)} · vence {ir[3]['venc']} · só projeção, não é a guia final (JFS)")
+    var = [dict(r, val=f"proj. {br(ir[3]['total'])}", obs=f"4º tri, recebido até {dm(hoje)} + previsto · vence {ir[3]['venc']} · só projeção, não é a guia final (JFS)")
            if r["forn"].startswith("IRPJ") else r for r in cfg.get("recorrentes_variaveis", [])]
     rec = sorted(rec + var, key=lambda r: r["dia"])
     contas = [dict(nome=cfg["contas"][s["conta"]]["nome"], cc=cfg["contas"][s["conta"]].get("cc", ""), obs=cfg["contas"][s["conta"]].get("obs", ""), v=s["valor"]) for s in cfg["saldos_documentados"]]

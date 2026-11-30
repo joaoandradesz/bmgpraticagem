@@ -261,7 +261,7 @@ button:focus-visible, .chip:focus-visible, input:focus-visible, .col:focus-visib
 
     <!-- PROVISÃO IRPJ/CSLL -->
     <section class="panel s12">
-      <div class="ph"><h3>IRPJ e CSLL · projeção de caixa</h3><button class="irx" id="irall" aria-expanded="false" style="margin-left:auto">expandir todos ▸</button><span class="hint">valores para projetar o caixa, não são a guia final (a guia vem da JFS) · pago no último dia útil de cada trimestre · base: NFS-e pela emissão · presunção 32% · IRPJ 15% + adicional 10% acima de R$ 60 mil/tri · CSLL 9% · menos IR e CSLL retidos</span></div>
+      <div class="ph"><h3>IRPJ e CSLL · projeção de caixa</h3><button class="irx" id="irall" aria-expanded="false" style="margin-left:auto">expandir todos ▸</button><span class="hint">só para projetar o caixa, não é a guia final (vem da JFS) · base: receita bruta RECEBIDA no trimestre · presunção 32% até R$ 1,25 mi/tri e 35,2% acima (LC 224/2025; na CSLL a partir do 2º tri) · IRPJ 15% + adicional 10% acima de R$ 60 mil · CSLL 9% · menos IR e CSLL retidos · regra conferida com os demonstrativos da JFS do 1º ao 3º tri</span></div>
       <div class="tscroll" style="max-height:none"><table>
         <thead><tr><th>Trimestre</th><th>Referência</th><th>Vencimento</th><th class="r">Base (NFS-e)</th><th class="r">IRPJ</th><th class="r">CSLL</th><th class="r">Projetado</th><th class="r">Pago</th></tr></thead>
         <tbody id="irq"></tbody>
@@ -303,7 +303,7 @@ button:focus-visible, .chip:focus-visible, input:focus-visible, .col:focus-visib
         '<div class="meter"><i class="c-due" style="width:' + (AV / (AV + VC) * 100).toFixed(1) + '%"></i><i class="c-late" style="width:' + (VC / (AV + VC) * 100).toFixed(1) + '%"></i></div>' +
         '<div class="legend"><span><i class="c-due"></i>A vencer ' + fk(AV) + '</span><span><i class="c-late"></i>Vencido ' + fk(VC) + '</span></div></div>',
       '<div class="kpi alert"><div class="e">Vencidos em cobrança<span>' + bySt(T, 'Em Aberto').length + ' tít.</span></div><div class="v">' + fmt(VC) + '</div><div class="s">sem pagamento identificado · ' + fmt(TR) + ' em boletos já pagos a baixar no Itaú</div></div>',
-      '<div class="kpi"><div class="e">IRPJ/CSLL · projeção<span>' + D.ir[3].q + 'º tri</span></div><div class="v">' + fmt(D.ir[3].total) + '</div><div class="s">só para projeção de caixa · não é a guia final (vem da JFS) · acumulado até ' + D.hojelbl + ' · vence ' + D.ir[3].venc + '</div></div>'
+      '<div class="kpi"><div class="e">IRPJ/CSLL · projeção<span>' + D.ir[3].q + 'º tri</span></div><div class="v">' + fmt(D.ir[3].total) + '</div><div class="s">só para projeção de caixa · não é a guia final (vem da JFS) · recebido até ' + D.hojelbl + ' + previsto até ' + D.fimlbl + ' · vence ' + D.ir[3].venc + '</div></div>'
     ].join('');
   }
 
@@ -477,13 +477,13 @@ button:focus-visible, .chip:focus-visible, input:focus-visible, .col:focus-visib
     var MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
     $('irq').innerHTML = D.ir.map(function (r) {
       var aberto = r.pago == null;
-      var head = '<tr class="irt' + (aberto ? ' hl' : '') + '" data-q="' + r.q + '"><td><button class="irx" aria-expanded="false" aria-controls="irm' + r.q + '" title="Ver os meses">▸</button> <b>' + r.q + 'º tri</b></td><td>' + REF[r.q] + (aberto ? ' · até ' + D.hojelbl : '') + '</td><td>' + r.venc + '</td>' +
+      var head = '<tr class="irt' + (aberto ? ' hl' : '') + '" data-q="' + r.q + '"><td><button class="irx" aria-expanded="false" aria-controls="irm' + r.q + '" title="Ver os meses">▸</button> <b>' + r.q + 'º tri</b></td><td>' + REF[r.q] + (aberto && r.prev ? ' · recebido até ' + D.hojelbl + ' + previsto' : '') + '</td><td>' + r.venc + '</td>' +
         '<td class="r num">' + fmt(r.base) + '</td><td class="r num">' + fmt(r.irpj) + '</td><td class="r num">' + fmt(r.csll) + '</td>' +
         '<td class="r num"><b>' + fmt(r.total) + '</b></td><td class="r num">' + (aberto ? '<span class="neg">a pagar</span>' : fmt(r.pago)) + '</td></tr>';
       var det = r.meses.map(function (m) {
-        if (!m.base) return '<tr class="irm irm' + r.q + '" hidden><td style="padding-left:28px">' + MES[m.m - 1] + '</td><td colspan="7" class="hint">ainda não faturado</td></tr>';
+        if (!m.base) return '<tr class="irm irm' + r.q + '" hidden><td style="padding-left:28px">' + MES[m.m - 1] + '</td><td colspan="7" class="hint">sem recebimento</td></tr>';
         return '<tr class="irm irm' + r.q + '" hidden><td style="padding-left:28px">' + MES[m.m - 1] + '</td>' +
-          '<td class="hint" style="white-space:normal">IR retido ' + fmt(m.irret) + ' · CSLL retida ' + fmt(m.csret) + ' · adicional ' + fmt(m.adic) + (m.est ? ' · ' + fmt(m.est) + ' de base estimada' : '') + '</td><td></td>' +
+          '<td class="hint" style="white-space:normal">' + (m.prev ? '<b>previsto</b> · ' : '') + 'IR retido ' + fmt(m.irret) + ' · CSLL retida ' + fmt(m.csret) + ' · acréscimo LC 224 ' + fmt(m.lc224) + ' · adicional IRPJ ' + fmt(m.adic) + (m.est > m.prev ? ' · ' + fmt(m.est - m.prev) + ' de base estimada' : '') + '</td><td></td>' +
           '<td class="r num">' + fmt(m.base) + '</td><td class="r num">' + fmt(m.irpj) + '</td><td class="r num">' + fmt(m.csll) + '</td><td class="r num">' + fmt(m.total) + '</td><td></td></tr>';
       }).join('');
       return head + det;
@@ -502,9 +502,9 @@ button:focus-visible, .chip:focus-visible, input:focus-visible, .col:focus-visib
       });
     });
     $('irnota').innerHTML = '<div class="drow"><span>Caixa projetado ' + D.fimlbl + '</span><b class="num">' + fmt(D.ultimo) + '</b></div>' +
-      '<div class="drow"><span>(−) IRPJ/CSLL projetado do 4º tri, acumulado até ' + D.hojelbl + ' · vence ' + q4.venc + '</span><b class="num neg">' + fmt(q4.total) + '</b></div>' +
+      '<div class="drow"><span>(−) IRPJ/CSLL projetado do 4º tri (recebido até ' + D.hojelbl + ' + previsto) · vence ' + q4.venc + '</span><b class="num neg">' + fmt(q4.total) + '</b></div>' +
       '<div class="drow"><span><b>Caixa após a projeção</b></span><b class="num">' + fmt(D.ultimo - q4.total) + '</b></div>' +
-      (q4.est ? '<p class="hint" style="margin-top:6px">Projeção, não é a guia final. Do 4º tri, ' + fmt(q4.est) + ' de base são notas sem retenção no Omie (avulsas ou só no Webpilot), convertidas do líquido para o bruto pela média de 2026. Dezembro ainda não faturado entra quando for emitido. O valor da guia vem da JFS.</p>' : '');
+      (q4.est ? '<p class="hint" style="margin-top:6px">Projeção, não é a guia final. Do 4º tri, ' + fmt(q4.prev) + ' de base é recebimento previsto pelos títulos a receber até ' + D.fimlbl + (q4.est > q4.prev ? ', e ' + fmt(q4.est - q4.prev) + ' são recebimentos de notas sem retenção no Omie (avulsas ou não importadas), convertidos do líquido para o bruto pela média de 2026' : '') + '. Rendimentos de aplicação, que a JFS soma à base, não estão no Omie.</p>' : '');
   }
 
   function render() { chart(); }

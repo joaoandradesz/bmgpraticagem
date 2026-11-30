@@ -54,6 +54,9 @@ main { padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: m
 .pos { color: var(--green); } .neg { color: var(--red); } .muted { color: var(--g400); }
 
 /* KPIs */
+.irx { border: 0; background: none; cursor: pointer; font-size: 12px; color: var(--g500); padding: 0 4px; }
+.irx:focus-visible { outline: 2px solid var(--orange); }
+.irm td { font-size: 11px; color: var(--g700, inherit); }
 .kpis { grid-column: span 12; display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); gap: 12px; }
 .kpi { background: var(--panel); border: 1px solid var(--g200); border-radius: 8px; padding: 12px 14px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .kpi .e { font-family: var(--f-display); font-size: 9px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--g500); display: flex; gap: 6px; }
@@ -258,9 +261,9 @@ button:focus-visible, .chip:focus-visible, input:focus-visible, .col:focus-visib
 
     <!-- PROVISÃO IRPJ/CSLL -->
     <section class="panel s12">
-      <div class="ph"><h3>IRPJ e CSLL · programação de caixa</h3><span class="hint">valores para programar o caixa, não são a guia final (a guia vem da JFS) · pago no último dia útil de cada trimestre · base: NFS-e pela emissão · presunção 32% · IRPJ 15% + adicional 10% acima de R$ 60 mil/tri · CSLL 9% · menos IR e CSLL retidos</span></div>
+      <div class="ph"><h3>IRPJ e CSLL · projeção de caixa</h3><button class="irx" id="irall" aria-expanded="false" style="margin-left:auto">expandir todos ▸</button><span class="hint">valores para projetar o caixa, não são a guia final (a guia vem da JFS) · pago no último dia útil de cada trimestre · base: NFS-e pela emissão · presunção 32% · IRPJ 15% + adicional 10% acima de R$ 60 mil/tri · CSLL 9% · menos IR e CSLL retidos</span></div>
       <div class="tscroll" style="max-height:none"><table>
-        <thead><tr><th>Trimestre</th><th>Referência</th><th>Vencimento</th><th class="r">Base (NFS-e)</th><th class="r">IRPJ</th><th class="r">CSLL</th><th class="r">Programado</th><th class="r">Pago</th></tr></thead>
+        <thead><tr><th>Trimestre</th><th>Referência</th><th>Vencimento</th><th class="r">Base (NFS-e)</th><th class="r">IRPJ</th><th class="r">CSLL</th><th class="r">Projetado</th><th class="r">Pago</th></tr></thead>
         <tbody id="irq"></tbody>
       </table></div>
       <div id="irnota"></div>
@@ -300,7 +303,7 @@ button:focus-visible, .chip:focus-visible, input:focus-visible, .col:focus-visib
         '<div class="meter"><i class="c-due" style="width:' + (AV / (AV + VC) * 100).toFixed(1) + '%"></i><i class="c-late" style="width:' + (VC / (AV + VC) * 100).toFixed(1) + '%"></i></div>' +
         '<div class="legend"><span><i class="c-due"></i>A vencer ' + fk(AV) + '</span><span><i class="c-late"></i>Vencido ' + fk(VC) + '</span></div></div>',
       '<div class="kpi alert"><div class="e">Vencidos em cobrança<span>' + bySt(T, 'Em Aberto').length + ' tít.</span></div><div class="v">' + fmt(VC) + '</div><div class="s">sem pagamento identificado · ' + fmt(TR) + ' em boletos já pagos a baixar no Itaú</div></div>',
-      '<div class="kpi"><div class="e">IRPJ/CSLL · programação<span>' + D.ir[3].q + 'º tri</span></div><div class="v">' + fmt(D.ir[3].total) + '</div><div class="s">só para programação de caixa · não é a guia final (vem da JFS) · acumulado até ' + D.hojelbl + ' · vence ' + D.ir[3].venc + '</div></div>'
+      '<div class="kpi"><div class="e">IRPJ/CSLL · projeção<span>' + D.ir[3].q + 'º tri</span></div><div class="v">' + fmt(D.ir[3].total) + '</div><div class="s">só para projeção de caixa · não é a guia final (vem da JFS) · acumulado até ' + D.hojelbl + ' · vence ' + D.ir[3].venc + '</div></div>'
     ].join('');
   }
 
@@ -471,16 +474,37 @@ button:focus-visible, .chip:focus-visible, input:focus-visible, .col:focus-visib
 
   function provisao() {
     var REF = { 1: 'jan a mar', 2: 'abr a jun', 3: 'jul a set', 4: 'out a dez' }, q4 = D.ir[3];
+    var MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
     $('irq').innerHTML = D.ir.map(function (r) {
       var aberto = r.pago == null;
-      return '<tr' + (aberto ? ' class="hl"' : '') + '><td><b>' + r.q + 'º tri</b></td><td>' + REF[r.q] + (aberto ? ' · até ' + D.hojelbl : '') + '</td><td>' + r.venc + '</td>' +
+      var head = '<tr class="irt' + (aberto ? ' hl' : '') + '" data-q="' + r.q + '"><td><button class="irx" aria-expanded="false" aria-controls="irm' + r.q + '" title="Ver os meses">▸</button> <b>' + r.q + 'º tri</b></td><td>' + REF[r.q] + (aberto ? ' · até ' + D.hojelbl : '') + '</td><td>' + r.venc + '</td>' +
         '<td class="r num">' + fmt(r.base) + '</td><td class="r num">' + fmt(r.irpj) + '</td><td class="r num">' + fmt(r.csll) + '</td>' +
         '<td class="r num"><b>' + fmt(r.total) + '</b></td><td class="r num">' + (aberto ? '<span class="neg">a pagar</span>' : fmt(r.pago)) + '</td></tr>';
+      var det = r.meses.map(function (m) {
+        if (!m.base) return '<tr class="irm irm' + r.q + '" hidden><td style="padding-left:28px">' + MES[m.m - 1] + '</td><td colspan="7" class="hint">ainda não faturado</td></tr>';
+        return '<tr class="irm irm' + r.q + '" hidden><td style="padding-left:28px">' + MES[m.m - 1] + '</td>' +
+          '<td class="hint" style="white-space:normal">IR retido ' + fmt(m.irret) + ' · CSLL retida ' + fmt(m.csret) + ' · adicional ' + fmt(m.adic) + (m.est ? ' · ' + fmt(m.est) + ' de base estimada' : '') + '</td><td></td>' +
+          '<td class="r num">' + fmt(m.base) + '</td><td class="r num">' + fmt(m.irpj) + '</td><td class="r num">' + fmt(m.csll) + '</td><td class="r num">' + fmt(m.total) + '</td><td></td></tr>';
+      }).join('');
+      return head + det;
     }).join('');
+    $('irall').onclick = function () {
+      var open = this.getAttribute('aria-expanded') !== 'true';
+      this.setAttribute('aria-expanded', open ? 'true' : 'false'); this.textContent = open ? 'recolher todos ▾' : 'expandir todos ▸';
+      document.querySelectorAll('#irq .irx').forEach(function (b) { b.setAttribute('aria-expanded', open ? 'true' : 'false'); b.textContent = open ? '▾' : '▸'; });
+      document.querySelectorAll('#irq .irm').forEach(function (tr) { tr.hidden = !open; });
+    };
+    document.querySelectorAll('#irq .irx').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var q = b.closest('tr').dataset.q, open = b.getAttribute('aria-expanded') !== 'true';
+        b.setAttribute('aria-expanded', open ? 'true' : 'false'); b.textContent = open ? '▾' : '▸';
+        document.querySelectorAll('#irq .irm' + q).forEach(function (tr) { tr.hidden = !open; });
+      });
+    });
     $('irnota').innerHTML = '<div class="drow"><span>Caixa projetado ' + D.fimlbl + '</span><b class="num">' + fmt(D.ultimo) + '</b></div>' +
-      '<div class="drow"><span>(−) IRPJ/CSLL programado do 4º tri, acumulado até ' + D.hojelbl + ' · vence ' + q4.venc + '</span><b class="num neg">' + fmt(q4.total) + '</b></div>' +
-      '<div class="drow"><span><b>Caixa após a programação</b></span><b class="num">' + fmt(D.ultimo - q4.total) + '</b></div>' +
-      (q4.est ? '<p class="hint" style="margin-top:6px">Programação, não é a guia final. Do 4º tri, ' + fmt(q4.est) + ' de base são notas sem retenção no Omie (avulsas ou só no Webpilot), convertidas do líquido para o bruto pela média de 2026. Dezembro ainda não faturado entra quando for emitido. O valor da guia vem da JFS.</p>' : '');
+      '<div class="drow"><span>(−) IRPJ/CSLL projetado do 4º tri, acumulado até ' + D.hojelbl + ' · vence ' + q4.venc + '</span><b class="num neg">' + fmt(q4.total) + '</b></div>' +
+      '<div class="drow"><span><b>Caixa após a projeção</b></span><b class="num">' + fmt(D.ultimo - q4.total) + '</b></div>' +
+      (q4.est ? '<p class="hint" style="margin-top:6px">Projeção, não é a guia final. Do 4º tri, ' + fmt(q4.est) + ' de base são notas sem retenção no Omie (avulsas ou só no Webpilot), convertidas do líquido para o bruto pela média de 2026. Dezembro ainda não faturado entra quando for emitido. O valor da guia vem da JFS.</p>' : '');
   }
 
   function render() { chart(); }

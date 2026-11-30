@@ -256,19 +256,22 @@ def provisao_ir(D, tit, hoje):
     k_ir = sum(c["nValorIR"] for c in com) / bruto
     k_cs = sum(c.get("nValorCSLL") or 0 for c in com) / bruto
     Q = {q: dict(base=0.0, ir=0.0, cs=0.0, est=0.0) for q in (1, 2, 3, 4)}
+    MS = {m: dict(base=0.0, ir=0.0, cs=0.0, est=0.0) for m in range(1, 13)}
     por_id = {t["cabecTitulo"]["nCodTitulo"]: t["cabecTitulo"] for t in D["R"]}
     for t in tit:
         if t["emis"].year != ano:
             continue
-        q = Q[(t["emis"].month - 1) // 3 + 1]
         c = por_id.get(t["id"])
         if c and (c.get("nValorIR") or 0) > 0:
             if not str(c.get("cCodCateg") or (c.get("aCodCateg") or [{}])[0].get("cCodCateg")).startswith("1.01"):
                 continue
-            q["base"] += c["nValorTitulo"]; q["ir"] += c["nValorIR"]; q["cs"] += c.get("nValorCSLL") or 0
+            v = dict(base=c["nValorTitulo"], ir=c["nValorIR"], cs=c.get("nValorCSLL") or 0, est=0.0)
         else:
             b = t["liq"] * k_bruto
-            q["base"] += b; q["ir"] += b * k_ir; q["cs"] += b * k_cs; q["est"] += b
+            v = dict(base=b, ir=b * k_ir, cs=b * k_cs, est=b)
+        for acc in (Q[(t["emis"].month - 1) // 3 + 1], MS[t["emis"].month]):
+            for k in v:
+                acc[k] += v[k]
     pagos = collections.defaultdict(float)
     for x in D["L"]:
         det = x["detalhes"]
@@ -281,10 +284,17 @@ def provisao_ir(D, tit, hoje):
                     pagos[q] += a["nValor"]
     out = []
     for q in (1, 2, 3, 4):
-        x = Q[q]; pres = 0.32 * x["base"]
-        irpj = max(0.0, 0.15 * pres + 0.10 * max(0.0, pres - 60000) - x["ir"]); csll = max(0.0, 0.09 * pres - x["cs"])
+        x = Q[q]; pres = 0.32 * x["base"]; adic = 0.10 * max(0.0, pres - 60000)
+        # meses: o adicional é do trimestre (acima de R$ 60 mil) e vai para cada mês na proporção da base; a soma dos meses é o trimestre
+        meses = []
+        for m in range(3 * q - 2, 3 * q + 1):
+            y = MS[m]; pm = 0.32 * y["base"]; ad = adic * (y["base"] / x["base"]) if x["base"] else 0.0
+            ir_m = round(0.15 * pm + ad - y["ir"], 2); cs_m = round(0.09 * pm - y["cs"], 2)
+            meses.append(dict(m=m, base=round(y["base"], 2), est=round(y["est"], 2), irret=round(y["ir"], 2), csret=round(y["cs"], 2),
+                              adic=round(ad, 2), irpj=round(ir_m, 2), csll=round(cs_m, 2), total=round(ir_m + cs_m, 2)))
+        irpj = round(sum(z["irpj"] for z in meses), 2); csll = round(sum(z["csll"] for z in meses), 2)
         out.append(dict(q=q, venc=VENC_IR[q] + "/" + str(ano + (1 if q == 4 else 0)), base=round(x["base"], 2), est=round(x["est"], 2),
-                        irpj=round(irpj, 2), csll=round(csll, 2), total=round(irpj + csll, 2), pago=round(pagos[q], 2) or None))
+                        irpj=round(irpj, 2), csll=round(csll, 2), total=round(irpj + csll, 2), pago=round(pagos[q], 2) or None, meses=meses))
     return out
 
 def logo(tipo):
@@ -497,7 +507,7 @@ def gerar_painel(cfg, M, hoje, saida, D):
         a["v"] += r["v"]; a["n"] += 1
     rec = [dict(dia=a["dia"], forn=a["forn"], val=br(a["v"]) + (f" ({a['n']}×)" if a["n"] > 1 else ""), obs=a["obs"] + (" · valor estimado" if a["tag"] else ""), conta=a["conta"], tag=a["tag"]) for a in agg.values()]
     ir = provisao_ir(D, M["tit"], hoje)
-    var = [dict(r, val=f"prog. {br(ir[3]['total'])}", obs=f"4º tri até {dm(hoje)} · vence {ir[3]['venc']} · só programação, não é a guia final (JFS)")
+    var = [dict(r, val=f"proj. {br(ir[3]['total'])}", obs=f"4º tri até {dm(hoje)} · vence {ir[3]['venc']} · só projeção, não é a guia final (JFS)")
            if r["forn"].startswith("IRPJ") else r for r in cfg.get("recorrentes_variaveis", [])]
     rec = sorted(rec + var, key=lambda r: r["dia"])
     contas = [dict(nome=cfg["contas"][s["conta"]]["nome"], cc=cfg["contas"][s["conta"]].get("cc", ""), obs=cfg["contas"][s["conta"]].get("obs", ""), v=s["valor"]) for s in cfg["saldos_documentados"]]

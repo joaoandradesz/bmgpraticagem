@@ -239,6 +239,54 @@ def montar(cfg, D, hoje, saldos_omie):
 
 
 # ------------------------------------------------------------------ html
+# ---- provisão de IRPJ/CSLL (Lucro Presumido, serviço; João, 30/11/2026)
+# Mesma regra do modelo validado da Praticagem PE: presunção de 32%, IRPJ 15% + adicional de 10% sobre o que passar
+# de R$ 60 mil no trimestre, CSLL 9%, menos o IR e a CSLL retidos nas notas. Base: NFS-e pela EMISSÃO — pela emissão
+# o 3º tri dá 624.581,32 contra 633.511,17 pagos; pelo crédito no extrato dá 564.038,06 (mais longe).
+# ponytail: nota sem retenção no Omie (avulso) ou só no Webpilot entra pelo líquido, convertida para bruto pela média
+# de 2026; quando a nota for importada no Omie, o bruto e as retenções passam a ser os dela.
+VENC_IR = {1: "30/04", 2: "31/07", 3: "31/10", 4: "31/01"}
+def provisao_ir(D, tit, hoje):
+    ano = hoje.year
+    reten = lambda c: sum(c.get(k) or 0 for k in ("nValorIR", "nValorCSLL", "nValorPIS", "nValorCOFINS", "nValorINSS", "nValorISS"))
+    com = [t["cabecTitulo"] for t in D["R"] if t["cabecTitulo"]["cStatus"] != "CANCELADO" and d(t["cabecTitulo"]["dDtEmissao"]).year == ano
+           and (t["cabecTitulo"].get("nValorIR") or 0) > 0]
+    bruto = sum(c["nValorTitulo"] for c in com)
+    k_bruto = bruto / (bruto - sum(reten(c) for c in com))
+    k_ir = sum(c["nValorIR"] for c in com) / bruto
+    k_cs = sum(c.get("nValorCSLL") or 0 for c in com) / bruto
+    Q = {q: dict(base=0.0, ir=0.0, cs=0.0, est=0.0) for q in (1, 2, 3, 4)}
+    por_id = {t["cabecTitulo"]["nCodTitulo"]: t["cabecTitulo"] for t in D["R"]}
+    for t in tit:
+        if t["emis"].year != ano:
+            continue
+        q = Q[(t["emis"].month - 1) // 3 + 1]
+        c = por_id.get(t["id"])
+        if c and (c.get("nValorIR") or 0) > 0:
+            if not str(c.get("cCodCateg") or (c.get("aCodCateg") or [{}])[0].get("cCodCateg")).startswith("1.01"):
+                continue
+            q["base"] += c["nValorTitulo"]; q["ir"] += c["nValorIR"]; q["cs"] += c.get("nValorCSLL") or 0
+        else:
+            b = t["liq"] * k_bruto
+            q["base"] += b; q["ir"] += b * k_ir; q["cs"] += b * k_cs; q["est"] += b
+    pagos = collections.defaultdict(float)
+    for x in D["L"]:
+        det = x["detalhes"]
+        partes = det.get("aCodCateg") or [{"cCodCateg": det.get("cCodCateg"), "nValor": x["cabecalho"]["nValorLanc"]}]
+        for a in partes:
+            if a["cCodCateg"] in ("2.06.05", "2.06.06"):
+                dl = d(x["cabecalho"]["dDtLanc"])
+                q = {(ano, 4): 1, (ano, 7): 2, (ano, 10): 3, (ano + 1, 1): 4}.get((dl.year, dl.month))
+                if q:
+                    pagos[q] += a["nValor"]
+    out = []
+    for q in (1, 2, 3, 4):
+        x = Q[q]; pres = 0.32 * x["base"]
+        irpj = max(0.0, 0.15 * pres + 0.10 * max(0.0, pres - 60000) - x["ir"]); csll = max(0.0, 0.09 * pres - x["cs"])
+        out.append(dict(q=q, venc=VENC_IR[q] + "/" + str(ano + (1 if q == 4 else 0)), base=round(x["base"], 2), est=round(x["est"], 2),
+                        irpj=round(irpj, 2), csll=round(csll, 2), total=round(irpj + csll, 2), pago=round(pagos[q], 2) or None))
+    return out
+
 def logo(tipo):
     b = base64.b64encode((RAIZ / "template" / f"logo-exact-{tipo}.png").read_bytes()).decode()
     return f'<img class="logo" src="data:image/png;base64,{b}" alt="Exact BR">'
@@ -425,7 +473,7 @@ def gerar(cfg, M, hoje, saida):
     return final
 
 
-def gerar_painel(cfg, M, hoje, saida):
+def gerar_painel(cfg, M, hoje, saida, D):
     st = {"rec": "Recebido", "av": "A Vencer", "ab": "Em Aberto"}
     curto = lambda nf: int(nf[-4:]) if nf and nf[-4:].isdigit() else None
     def t2d(t):
@@ -448,14 +496,18 @@ def gerar_painel(cfg, M, hoje, saida):
         a = agg.setdefault(k, dict(dia=r["dia"], forn=r["forn"], v=0, n=0, conta=r["conta"], obs=r["cat"], tag="wait" if r["est"] else ""))
         a["v"] += r["v"]; a["n"] += 1
     rec = [dict(dia=a["dia"], forn=a["forn"], val=br(a["v"]) + (f" ({a['n']}×)" if a["n"] > 1 else ""), obs=a["obs"] + (" · valor estimado" if a["tag"] else ""), conta=a["conta"], tag=a["tag"]) for a in agg.values()]
-    rec = sorted(rec + cfg.get("recorrentes_variaveis", []), key=lambda r: r["dia"])
+    ir = provisao_ir(D, M["tit"], hoje)
+    var = [dict(r, val=f"prov. {br(ir[3]['total'])}", obs=f"4º tri até {dm(hoje)} · vence {ir[3]['venc']} · estimativa até a guia da JFS")
+           if r["forn"].startswith("IRPJ") else r for r in cfg.get("recorrentes_variaveis", [])]
+    rec = sorted(rec + var, key=lambda r: r["dia"])
     contas = [dict(nome=cfg["contas"][s["conta"]]["nome"], cc=cfg["contas"][s["conta"]].get("cc", ""), obs=cfg["contas"][s["conta"]].get("obs", ""), v=s["valor"]) for s in cfg["saldos_documentados"]]
     yms = cfg["meses_faturamento"]
     meses = [[ym, MESES[int(ym[5:]) - 1][:3].upper(), MESES[int(ym[5:]) - 1].capitalize()] for ym in yms]
     dados = dict(caixa=M["caixa0"], contas=contas, d0lbl=dm(M["d0"]), fimlbl=dm(M["fim"]), hoje=hoje.isoformat(), hojelbl=dm(hoje), hojeDia=hoje.day,
                  meses=meses, tit=tit, days=dias, rec=rec,
                  baixar=[dict(venc=b["venc"].isoformat(), pagador=b["pagador"], rps=b["rps"], nn=b["nn"], nf=t["nf"][-4:], receb=t["receb"].isoformat() if t["receb"] else None, valor=b["valor"]) for b, t in M["baixar"]],
-                 concil=[dict(conta=c["conta"], data=c["data"].isoformat(), banco=c["banco"], omie=c["omie"] or 0, pend=c["pend"]) for c in M["concil"]])
+                 concil=[dict(conta=c["conta"], data=c["data"].isoformat(), banco=c["banco"], omie=c["omie"] or 0, pend=c["pend"]) for c in M["concil"]],
+                 ir=ir, ultimo=M["fluxo"][-1]["saldo"] if M["fluxo"] else M["caixa0"])
     chips = '<button class="chip" data-f="m" data-v="" aria-pressed="true">' + " + ".join(m[1] for m in meses) + '</button>' + "".join(
         f'<button class="chip" data-f="m" data-v="{m[0]}" aria-pressed="false">{m[1]}</button>' for m in meses)
     docs = " e ".join(f'{cfg["contas"][s["conta"]]["nome"]} {dm(d(s["data"]))}' for s in cfg["saldos_documentados"])
@@ -494,7 +546,7 @@ def main():
     final = gerar(cfg, M, hoje, saida)
     (RAIZ / "index.html").write_text(saida.read_text(encoding="utf-8"), encoding="utf-8")  # última posição publicada na raiz (GitHub Pages)
     painel = saida.with_name(saida.name.replace("posicao-", "painel-"))
-    gerar_painel(cfg, M, hoje, painel)
+    gerar_painel(cfg, M, hoje, painel, D)
     (RAIZ / "painel.html").write_text(painel.read_text(encoding="utf-8"), encoding="utf-8")
     print(f"ok → {painel.relative_to(RAIZ)} e painel.html")
     print(f"ok → {saida.relative_to(RAIZ)} | caixa {br(M['caixa0'])} → {br(final)} em {M['fim']:%d/%m} | vencidos {len(M['vencidos'])} | boletos a baixar {len(M['baixar'])}")

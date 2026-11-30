@@ -255,6 +255,16 @@ button:focus-visible, .chip:focus-visible, input:focus-visible, .col:focus-visib
         <tbody id="rec"></tbody>
       </table></div>
     </section>
+
+    <!-- PROVISÃO IRPJ/CSLL -->
+    <section class="panel s12">
+      <div class="ph"><h3>Provisão de IRPJ e CSLL · Lucro Presumido</h3><span class="hint">pago no último dia útil de cada trimestre · base: NFS-e pela emissão · presunção 32% · IRPJ 15% + adicional 10% acima de R$ 60 mil/tri · CSLL 9% · menos IR e CSLL retidos</span></div>
+      <div class="tscroll" style="max-height:none"><table>
+        <thead><tr><th>Trimestre</th><th>Referência</th><th>Vencimento</th><th class="r">Base (NFS-e)</th><th class="r">IRPJ</th><th class="r">CSLL</th><th class="r">Provisão</th><th class="r">Pago</th></tr></thead>
+        <tbody id="irq"></tbody>
+      </table></div>
+      <div id="irnota"></div>
+    </section>
   </div>
   <div class="foot">{{RODAPE}}</div>
 </main>
@@ -458,7 +468,21 @@ button:focus-visible, .chip:focus-visible, input:focus-visible, .col:focus-visib
     });
   }
 
+  function provisao() {
+    var REF = { 1: 'jan a mar', 2: 'abr a jun', 3: 'jul a set', 4: 'out a dez' }, q4 = D.ir[3];
+    $('irq').innerHTML = D.ir.map(function (r) {
+      var aberto = r.pago == null;
+      return '<tr' + (aberto ? ' class="hl"' : '') + '><td><b>' + r.q + 'º tri</b></td><td>' + REF[r.q] + (aberto ? ' · até ' + D.hojelbl : '') + '</td><td>' + r.venc + '</td>' +
+        '<td class="r num">' + fmt(r.base) + '</td><td class="r num">' + fmt(r.irpj) + '</td><td class="r num">' + fmt(r.csll) + '</td>' +
+        '<td class="r num"><b>' + fmt(r.total) + '</b></td><td class="r num">' + (aberto ? '<span class="neg">a pagar</span>' : fmt(r.pago)) + '</td></tr>';
+    }).join('');
+    $('irnota').innerHTML = '<div class="drow"><span>Caixa projetado ' + D.fimlbl + '</span><b class="num">' + fmt(D.ultimo) + '</b></div>' +
+      '<div class="drow"><span>(−) Provisão do 4º tri acumulada até ' + D.hojelbl + ' · vence ' + q4.venc + '</span><b class="num neg">' + fmt(q4.total) + '</b></div>' +
+      '<div class="drow"><span><b>Caixa após a provisão</b></span><b class="num">' + fmt(D.ultimo - q4.total) + '</b></div>' +
+      (q4.est ? '<p class="hint" style="margin-top:6px">Estimativa. Do 4º tri, ' + fmt(q4.est) + ' de base são notas sem retenção no Omie (avulsas ou só no Webpilot), convertidas do líquido para o bruto pela média de 2026. Dezembro ainda não faturado entra quando for emitido. O valor da guia vem da JFS.</p>' : '');
+  }
+
   function render() { chart(); }
-  kpis(); render(); table(); side();
+  kpis(); render(); table(); side(); provisao();
 })();
 </script>

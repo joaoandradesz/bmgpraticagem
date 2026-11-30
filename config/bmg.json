@@ -52,15 +52,15 @@
     "2.08.99": "Distribuição de lucros",
     "2.05.04": "Tarifas bancárias"
   },
-  "fora_do_fluxo": "distribuições de lucros (decisão dos sócios), títulos vencidos em cobrança e o IRPJ/CSLL do 4º trimestre",
+  "fora_do_fluxo": "distribuições de lucros (decisão dos sócios), títulos vencidos em cobrança e o IRPJ/CSLL do 4º trimestre (vence em 31/01, ver projeção no painel)",
   "recorrentes_variaveis": [
     {
       "dia": 20,
-      "forn": "IRRF sobre lucros distribuídos (cód. 1841)",
-      "val": "10% acima de R$ 50 mil/sócio",
-      "obs": "só existe no mês seguinte a uma distribuição · set/26: R$ 210.000",
+      "forn": "IRPFm · IRRF sobre lucros distribuídos (cód. 1841)",
+      "val": "210.000,00",
+      "obs": "projeção mensal fixa · dia 20 (útil anterior no fim de semana)",
       "conta": "Inter",
-      "tag": "wait"
+      "tag": ""
     },
     {
       "dia": 30,
@@ -80,5 +80,15 @@
       "conta": "Inter",
       "tag": "ext"
     }
-  ]
+  ],
+  "projecoes": {
+    "iss": {
+      "aliquota": 0.05,
+      "dia": 10
+    },
+    "irpfm": {
+      "valor": 210000.0,
+      "dia": 20
+    }
+  }
 }

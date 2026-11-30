@@ -158,11 +158,56 @@ def montar(cfg, D, hoje, saldos_omie):
                                            f"NFSe {t['nf']}", t["aberto"]))
     est = cfg.get("estimativas", {})
     catn = cfg.get("categorias", {})
+    # ---- projeções de tributo (João, 30/11/2026): ISS = 5% do bruto FATURADO no mês, no dia 10 do mês seguinte,
+    # menos o ISS que o tomador reteve (conferido: ago 83.206,60 x 83.224,57 pagos; set 88.158,18 x 88.176,13).
+    # IRPFm (IRRF 1841 sobre lucros) = valor fixo mensal no dia 20 (útil anterior se cair no fim de semana).
+    # A projeção substitui a guia em aberto da mesma categoria no mesmo mês (o Omie tinha 10/12 = 94.965,30, valor de fev).
+    pj = cfg.get("projecoes", {})
+    proj_meses = {}
+    if pj.get("iss"):
+        por_id = {t["cabecTitulo"]["nCodTitulo"]: t["cabecTitulo"] for t in D["R"]}
+        com = [c for c in por_id.values() if c["cStatus"] != "CANCELADO" and (c.get("nValorIR") or 0) > 0 and d(c["dDtEmissao"]).year == hoje.year]
+        reten = lambda c: sum(c.get(k) or 0 for k in ("nValorIR", "nValorCSLL", "nValorPIS", "nValorCOFINS", "nValorINSS", "nValorISS"))
+        bru = sum(c["nValorTitulo"] for c in com)
+        k_bru = bru / (bru - sum(reten(c) for c in com)); k_iss = sum(c.get("nValorISS") or 0 for c in com) / bru
+        venc = d0.replace(day=1)
+        while True:
+            venc = (venc.replace(day=28) + dt.timedelta(days=5)).replace(day=pj["iss"]["dia"])
+            if venc > fim:
+                break
+            ref = (venc.replace(day=1) - dt.timedelta(days=1))
+            if venc <= d0:
+                continue
+            bruto_m = ret_m = 0.0
+            for t in tit:
+                if (t["emis"].year, t["emis"].month) != (ref.year, ref.month):
+                    continue
+                c = por_id.get(t["id"])
+                if c and (c.get("nValorIR") or 0) > 0:
+                    bruto_m += c["nValorTitulo"]; ret_m += c.get("nValorISS") or 0
+                else:
+                    b = t["liq"] * k_bru; bruto_m += b; ret_m += b * k_iss
+            v_iss = round(pj["iss"]["aliquota"] * bruto_m - ret_m, 2)
+            proj_meses[("2.06.07", venc.year, venc.month)] = round(pj["iss"]["aliquota"] * bruto_m - ret_m, 2)
+            dias[venc]["sai"].append((f"ISS {MESES[ref.month-1][:3]}/{ref:%y} · 5% de {br(bruto_m)} faturado − {br(ret_m)} retido <span class=\"pill pill-av\" style=\"font-size:8px\">projeção</span>",
+                                      "ISS", v_iss))
+    if pj.get("irpfm"):
+        m = d0.replace(day=1)
+        while m <= fim:
+            v = m.replace(day=pj["irpfm"]["dia"])
+            while v.weekday() >= 5:
+                v -= dt.timedelta(days=1)
+            if d0 < v <= fim:
+                proj_meses[("2.03.08", v.year, v.month)] = pj["irpfm"]["valor"]
+                dias[v]["sai"].append((f"IRPFm · IRRF 1841 sobre lucros <span class=\"pill pill-av\" style=\"font-size:8px\">projeção</span>", "IRRF / DARF", pj["irpfm"]["valor"]))
+            m = (m.replace(day=28) + dt.timedelta(days=5)).replace(day=1)
     for t in D["P"]:
         c = t["cabecTitulo"]
         if c["cStatus"] in ("PAGO", "LIQUIDADO", "CANCELADO"):
             continue
         v = d(c["dDtVenc"])
+        if (c.get("cCodCateg"), v.year, v.month) in proj_meses and (c.get("cCodCateg") != "2.03.08" or "1841" in (c.get("observacao") or "")):
+            continue  # guia do mesmo tributo no mesmo mês: vale a projeção
         if d0 < v <= fim:
             nota = est.get(str(c["nCodTitulo"]))
             dias[v]["sai"].append((esc(cli.get(c["nCodCliente"], "?")) + (f" <span class=\"pill pill-av\" style=\"font-size:8px\">estimativa</span>" if nota else ""),
@@ -182,7 +227,10 @@ def montar(cfg, D, hoje, saldos_omie):
         c = t["cabecTitulo"]
         v = d(c["dDtVenc"])
         if c["cStatus"] not in ("PAGO", "LIQUIDADO", "CANCELADO") and (v.year, v.month) == (prox.year, prox.month):
-            cp_prox.append(dict(dia=v.day, forn=cli.get(c["nCodCliente"], "?"), v=c["nValorTitulo"], cat=catn.get(c.get("cCodCateg") or "", "Outros"),
+            kp = (c.get("cCodCateg"), v.year, v.month)
+            if kp in proj_meses and kp[0] == "2.03.08":
+                continue  # IRPFm já está na agenda pela linha fixa do config
+            cp_prox.append(dict(dia=v.day, forn=cli.get(c["nCodCliente"], "?"), v=proj_meses.get(kp, c["nValorTitulo"]), cat=catn.get(c.get("cCodCateg") or "", "Outros") + (" · projeção 5% do faturado" if kp in proj_meses else ""),
                                 conta=cfg["contas"].get(str(c.get("nCodCC")), {}).get("nome", "—"), est=str(c["nCodTitulo"]) in est))
 
     fluxo, saldo = [], caixa0

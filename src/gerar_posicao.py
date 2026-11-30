@@ -497,7 +497,7 @@ def gerar_painel(cfg, M, hoje, saida, D):
         a["v"] += r["v"]; a["n"] += 1
     rec = [dict(dia=a["dia"], forn=a["forn"], val=br(a["v"]) + (f" ({a['n']}×)" if a["n"] > 1 else ""), obs=a["obs"] + (" · valor estimado" if a["tag"] else ""), conta=a["conta"], tag=a["tag"]) for a in agg.values()]
     ir = provisao_ir(D, M["tit"], hoje)
-    var = [dict(r, val=f"prov. {br(ir[3]['total'])}", obs=f"4º tri até {dm(hoje)} · vence {ir[3]['venc']} · estimativa até a guia da JFS")
+    var = [dict(r, val=f"prog. {br(ir[3]['total'])}", obs=f"4º tri até {dm(hoje)} · vence {ir[3]['venc']} · só programação, não é a guia final (JFS)")
            if r["forn"].startswith("IRPJ") else r for r in cfg.get("recorrentes_variaveis", [])]
     rec = sorted(rec + var, key=lambda r: r["dia"])
     contas = [dict(nome=cfg["contas"][s["conta"]]["nome"], cc=cfg["contas"][s["conta"]].get("cc", ""), obs=cfg["contas"][s["conta"]].get("obs", ""), v=s["valor"]) for s in cfg["saldos_documentados"]]

@@ -438,7 +438,7 @@ button:focus-visible, .chip:focus-visible, input:focus-visible, .col:focus-visib
     }).join('') + '<tr class="hl"><td colspan="4"><b>Total a baixar no banco</b></td><td class="r num"><b>' + fmt(TR) + '</b></td></tr>';
     $('sancli').innerHTML = '<div class="ph"><h3>Conciliação × extrato</h3><span class="hint">saldo do Omie na data do extrato</span></div>' + D.concil.map(function (c) {
       var df = c.omie - c.banco, ok = Math.abs(df) < 0.01;
-      return '<div class="drow"><span>' + esc(c.conta) + ' · ' + dm(c.data) + (c.pend ? ' · <b class="neg">' + c.pend + ' não conciliado(s)</b>' : '') + '</span><b class="' + (ok ? 'pos' : 'neg') + '">' + (ok ? 'bate · ' + fmt(c.banco) : 'diferença ' + fmt(df)) + '</b></div>';
+      return '<div class="drow"><span>' + esc(c.conta) + ' · ' + dm(c.data) + '</span><b class="' + (ok ? 'pos' : 'neg') + '">' + (ok ? 'bate · ' + fmt(c.banco) : 'diferença ' + fmt(df)) + '</b></div>';
     }).join('');
 
     var byDay = {}; D.rec.forEach(function (r) { (byDay[r.dia] = byDay[r.dia] || []).push(r); });

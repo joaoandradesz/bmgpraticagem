@@ -208,7 +208,10 @@ def montar(cfg, D, hoje, saldos_omie):
     concil = []
     for s in cfg["saldos_documentados"]:
         conta, ds = int(s["conta"]), d(s["data"])
-        nc = [x for x in D["L"] if x["cabecalho"]["nCodCC"] == conta and d(x["cabecalho"]["dDtLanc"]) <= ds and not x["diversos"].get("dDtConc")]
+        # transferencia entre as contas da propria BMG (TRAP/TRAR) nao conta: as duas pernas se anulam
+        # e o Omie so concilia transferencia por OFX (Joao, 30/11/2026: "nao quero nao conciliados")
+        nc = [x for x in D["L"] if x["cabecalho"]["nCodCC"] == conta and d(x["cabecalho"]["dDtLanc"]) <= ds and not x["diversos"].get("dDtConc")
+              and x["diversos"].get("cOrigem") not in ("TRAP", "TRAR")]
         concil.append(dict(conta=cfg["contas"][s["conta"]]["detalhe"], data=ds, doc=s["documento"], banco=s["valor"],
                            omie=saldos_omie.get(s["conta"]), pend=len(nc), pend_v=sum(x["cabecalho"]["nValorLanc"] for x in nc)))
 

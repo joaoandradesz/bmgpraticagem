@@ -131,7 +131,8 @@ def montar(cfg, D, hoje, saldos_omie):
         x = dict(id=c["nCodTitulo"], nf=nf, rps=rps_de(c.get("cNumTitulo")) or (m and m.group(1)), emis=w["emis"] if m and w else d(c["dDtEmissao"]), venc=d(c["dDtVenc"]),
                  prev=d(c.get("dDtPrevisao") or c["dDtVenc"]), status=c["cStatus"], liq=round(r["nValPago"] if c["cStatus"] == "RECEBIDO" else r["nValLiquido"] + r["nValAberto"], 2),
                  aberto=r["nValAberto"], cliente=w.get("cliente") or cli.get(c["nCodCliente"], "?"), navio=w.get("navio") or "—",
-                 cnpj=dig(c.get("cCPFCNPJCliente")), receb=max((d(l["dDtLanc"]) for l in baixas), default=None))
+                 cnpj=dig(c.get("cCPFCNPJCliente")), receb=max((d(l["dDtLanc"]) for l in baixas), default=None),
+                 cat=str(c.get("cCodCateg") or (c.get("aCodCateg") or [{}])[0].get("cCodCateg") or ""))
         # crédito de boleto é D+1: o que vence no dia do extrato ainda não pode ter caído nele
         x["sit"] = "rec" if x["status"] == "RECEBIDO" else ("ab" if x["prev"] < d0 else "av")
         tit.append(x)
@@ -146,7 +147,8 @@ def montar(cfg, D, hoje, saldos_omie):
     meses = {}
     for ym in cfg["meses_faturamento"]:
         a, m = map(int, ym.split("-"))
-        lst = sorted([t for t in tit if t["emis"].year == a and t["emis"].month == m], key=lambda t: (t["emis"], t["nf"]))
+        # faturamento é só nota de serviço (1.01): reembolso de sócio e adiantamento/duplicidade de cliente ficam fora
+        lst = sorted([t for t in tit if t["emis"].year == a and t["emis"].month == m and t.get("cat", "1.01").startswith("1.01")], key=lambda t: (t["emis"], t["nf"]))
         meses[ym] = lst
 
     # ---- fluxo

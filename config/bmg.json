@@ -20,20 +20,20 @@
   "saldos_documentados": [
     {
       "conta": "1922566704",
-      "data": "2026-11-30",
-      "valor": 1172273.41,
-      "documento": "Entradas_Saidas_ag8907cc987831_30-11-26.pdf"
+      "data": "2026-12-09",
+      "valor": 1048899.69,
+      "documento": "Entradas_Saidas_ag8907cc987831_09-12-26.pdf"
     },
     {
       "conta": "1806390885",
-      "data": "2026-11-30",
-      "valor": 1043140.89,
-      "documento": "Extrato-30-10-2026-a-30-11-2026-PDF.pdf"
+      "data": "2026-12-09",
+      "valor": 1689488.06,
+      "documento": "Extrato-11-09-2026-a-09-12-2026-PDF.pdf"
     }
   ],
   "meses_faturamento": [
-    "2026-10",
-    "2026-11"
+    "2026-11",
+    "2026-12"
   ],
   "fluxo_ate": "2026-12-31",
   "saidas_fora_do_omie": [],
@@ -76,7 +76,7 @@
       "lbl": "var.",
       "forn": "Distribuição de lucros",
       "val": "decisão dos sócios",
-      "obs": "ago: 765 mil/sócio · set: 630 mil/sócio · out: 300 mil/sócio (04/10) · fora do fluxo",
+      "obs": "ago: 765 mil/sócio · set: 630 mil/sócio · out: 300 mil/sócio (04/10) · dez: 300 mil/sócio (01/12) · fora do fluxo",
       "conta": "Inter",
       "tag": "ext"
     }

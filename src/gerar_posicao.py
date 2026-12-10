@@ -165,20 +165,32 @@ def montar(cfg, D, hoje, saldos_omie):
     # IRPFm (IRRF 1841 sobre lucros) = valor fixo mensal no dia 20 (útil anterior se cair no fim de semana).
     # A projeção substitui a guia em aberto da mesma categoria no mesmo mês (o Omie tinha 10/12 = 94.965,30, valor de fev).
     pj = cfg.get("projecoes", {})
+    cat_ir = pj.get("irpfm", {}).get("categoria", "2.03.08")
     proj_meses = {}
+
+    def guia_real(cat, venc, ref, marca=""):
+        # João, 09/12/2026: guia já lançada no Omie com a competência na observação é documento e vale sobre a projeção
+        for t in D["P"]:
+            c = t["cabecTitulo"]; ob = c.get("observacao") or ""; v = d(c["dDtVenc"])
+            if c.get("cCodCateg") == cat and c["cStatus"] != "CANCELADO" and (v.year, v.month) == (venc.year, venc.month) \
+                    and ref.strftime("%m/%Y") in ob and marca in ob:
+                return True
+        return False
     if pj.get("iss"):
         por_id = {t["cabecTitulo"]["nCodTitulo"]: t["cabecTitulo"] for t in D["R"]}
         com = [c for c in por_id.values() if c["cStatus"] != "CANCELADO" and (c.get("nValorIR") or 0) > 0 and d(c["dDtEmissao"]).year == hoje.year]
         reten = lambda c: sum(c.get(k) or 0 for k in ("nValorIR", "nValorCSLL", "nValorPIS", "nValorCOFINS", "nValorINSS", "nValorISS"))
         bru = sum(c["nValorTitulo"] for c in com)
         k_bru = bru / (bru - sum(reten(c) for c in com)); k_iss = sum(c.get("nValorISS") or 0 for c in com) / bru
-        venc = d0.replace(day=1)
+        venc = (d0.replace(day=1) - dt.timedelta(days=1)).replace(day=1)  # começa no mês anterior: o dia 10 do mês do extrato também entra
         while True:
             venc = (venc.replace(day=28) + dt.timedelta(days=5)).replace(day=pj["iss"]["dia"])
             if venc > fim:
                 break
             ref = (venc.replace(day=1) - dt.timedelta(days=1))
             if venc <= d0:
+                continue
+            if guia_real("2.06.07", venc, ref):
                 continue
             bruto_m = ret_m = 0.0
             for t in tit:
@@ -199,8 +211,8 @@ def montar(cfg, D, hoje, saldos_omie):
             v = m.replace(day=pj["irpfm"]["dia"])
             while v.weekday() >= 5:
                 v -= dt.timedelta(days=1)
-            if d0 < v <= fim:
-                proj_meses[("2.03.08", v.year, v.month)] = pj["irpfm"]["valor"]
+            if d0 < v <= fim and not guia_real(cat_ir, v, m - dt.timedelta(days=1), "1841"):
+                proj_meses[(cat_ir, v.year, v.month)] = pj["irpfm"]["valor"]
                 dias[v]["sai"].append((f"IRPFm · IRRF 1841 sobre lucros <span class=\"pill pill-av\" style=\"font-size:8px\">projeção</span>", "IRRF / DARF", pj["irpfm"]["valor"]))
             m = (m.replace(day=28) + dt.timedelta(days=5)).replace(day=1)
     for t in D["P"]:
@@ -208,7 +220,7 @@ def montar(cfg, D, hoje, saldos_omie):
         if c["cStatus"] in ("PAGO", "LIQUIDADO", "CANCELADO"):
             continue
         v = d(c["dDtVenc"])
-        if (c.get("cCodCateg"), v.year, v.month) in proj_meses and (c.get("cCodCateg") != "2.03.08" or "1841" in (c.get("observacao") or "")):
+        if (c.get("cCodCateg"), v.year, v.month) in proj_meses and (c.get("cCodCateg") != cat_ir or "1841" in (c.get("observacao") or "")):
             continue  # guia do mesmo tributo no mesmo mês: vale a projeção
         if d0 < v <= fim:
             nota = est.get(str(c["nCodTitulo"]))
@@ -230,7 +242,7 @@ def montar(cfg, D, hoje, saldos_omie):
         v = d(c["dDtVenc"])
         if c["cStatus"] not in ("PAGO", "LIQUIDADO", "CANCELADO") and (v.year, v.month) == (prox.year, prox.month):
             kp = (c.get("cCodCateg"), v.year, v.month)
-            if kp in proj_meses and kp[0] == "2.03.08":
+            if kp in proj_meses and kp[0] == cat_ir and "1841" in (c.get("observacao") or ""):
                 continue  # IRPFm já está na agenda pela linha fixa do config
             cp_prox.append(dict(dia=v.day, forn=cli.get(c["nCodCliente"], "?"), v=proj_meses.get(kp, c["nValorTitulo"]), cat=catn.get(c.get("cCodCateg") or "", "Outros") + (" · projeção 5% do faturado" if kp in proj_meses else ""),
                                 conta=cfg["contas"].get(str(c.get("nCodCC")), {}).get("nome", "—"), est=str(c["nCodTitulo"]) in est))

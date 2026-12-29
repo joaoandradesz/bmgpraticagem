@@ -16,4 +16,6 @@ import gerar_posicao as G
 w = [x for x in G.ler_webpilot().values() if (x["emis"].year, x["emis"].month) == (2026, 11)]
 iss = 0.05 * sum(x["bruto"] for x in w if "ISS RF" not in x["grupo"])
 assert abs(iss - 113661.27) < 20, iss  # guia de ISS paga em 10/12/2026
+for ref, darf in ((9, 210000), (8, 255000), (12, 400000)):  # DARFs 1841 pagos em 20/10 e 18/09; dez/26 = 3,6 mi distribuídos
+    assert abs(G.irpfm(D, dt.date(2026, ref, 1), dt.date(2026, 12, 29), 210000) - darf) < 0.01, ref
 print("ok", q[3]["total"])

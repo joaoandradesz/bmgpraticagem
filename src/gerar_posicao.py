@@ -85,6 +85,14 @@ def util_anterior(v):
     return v
 
 
+def irpfm(D, ref, d0, fixo):
+    """IRRF 1841 que vence no mês seguinte a ref: 10% do lucro distribuído em ref, sendo o Pix = 90% (João, 29/12/2026)."""
+    pago = sum(x["cabecalho"]["nValorLanc"] for x in D["L"] if x["detalhes"].get("cCodCateg") == "2.08.99" and x["diversos"]["cNatureza"] == "P"
+               and x["cabecalho"]["dDtLanc"][3:] == ref.strftime("%m/%Y"))
+    v = round(pago / 0.9 * 0.1, 2)
+    return v if (ref.year, ref.month) < (d0.year, d0.month) else max(v, fixo)  # mês ainda aberto: o fixo é o piso
+
+
 def ler_webpilot():
     """NFS-e → {cliente, navio, pedido, rps, emis, venc, liq}. Usa todas as exportações em entradas/webpilot/ (a mais nova prevalece)."""
     m, trib = {}, {}
@@ -176,7 +184,7 @@ def montar(cfg, D, hoje, saldos_omie):
     catn = cfg.get("categorias", {})
     # ---- projeções de tributo (João, 30/11/2026): ISS = 5% do bruto FATURADO no mês, no dia 10 do mês seguinte,
     # menos o ISS que o tomador reteve (conferido: ago 83.206,60 x 83.224,57 pagos; set 88.158,18 x 88.176,13).
-    # IRPFm (IRRF 1841 sobre lucros) = valor fixo mensal no dia 20 (útil anterior se cair no fim de semana).
+    # IRPFm (IRRF 1841 sobre lucros) = ver irpfm(), no dia 20 (útil anterior se cair no fim de semana).
     # A projeção substitui a guia em aberto da mesma categoria no mesmo mês (o Omie tinha 10/12 = 94.965,30, valor de fev).
     pj = cfg.get("projecoes", {})
     cat_ir = pj.get("irpfm", {}).get("categoria", "2.03.08")
@@ -226,8 +234,8 @@ def montar(cfg, D, hoje, saldos_omie):
         while m <= fim:
             v = util_anterior(m.replace(day=pj["irpfm"]["dia"]))
             if d0 < v <= fim and not guia_real(cat_ir, v, m - dt.timedelta(days=1), "1841"):
-                proj_meses[(cat_ir, v.year, v.month)] = pj["irpfm"]["valor"]
-                dias[v]["sai"].append((f"IRPFm · IRRF 1841 sobre lucros <span class=\"pill pill-av\" style=\"font-size:8px\">projeção</span>", "IRRF / DARF", pj["irpfm"]["valor"]))
+                proj_meses[(cat_ir, v.year, v.month)] = irpfm(D, m - dt.timedelta(days=1), d0, pj["irpfm"]["valor"])
+                dias[v]["sai"].append((f"IRPFm · IRRF 1841 sobre lucros <span class=\"pill pill-av\" style=\"font-size:8px\">projeção</span>", "IRRF / DARF", proj_meses[(cat_ir, v.year, v.month)]))
             m = (m.replace(day=28) + dt.timedelta(days=5)).replace(day=1)
     for t in D["P"]:
         c = t["cabecTitulo"]
@@ -333,7 +341,7 @@ def montar(cfg, D, hoje, saldos_omie):
         if (dl.year, dl.month) in hm:
             hist[catn.get(cat, "Outros")][(dl.year, dl.month)] += x["cabecalho"]["nValorLanc"]
 
-    return dict(ir_no_fluxo=ir_no_fluxo, cp_prox=cp_prox, prox=prox, tit=tit, d0=d0, fim=fim, caixa0=caixa0, meses=meses, fluxo=fluxo, vencidos=vencidos, banco=banco_por_tit,
+    return dict(irpfm_prox=proj_meses.get((cat_ir, prox.year, prox.month)), ir_no_fluxo=ir_no_fluxo, cp_prox=cp_prox, prox=prox, tit=tit, d0=d0, fim=fim, caixa0=caixa0, meses=meses, fluxo=fluxo, vencidos=vencidos, banco=banco_por_tit,
                 baixar=baixar, bol_arq=bol_arq, concil=concil, hist=hist, hm=hm, wp_meses=sorted({k for k in wp}))
 
 
@@ -544,7 +552,7 @@ def secao_historico(M):
     <p class="lede">Saídas realizadas por categoria nos últimos seis meses fechados (Itaú + Inter, sem transferências entre contas). É daqui que saem os valores recorrentes do fluxo e os alertas de itens variáveis.</p>
     <div class="diag-section"><h3>Saídas por categoria · R$</h3><div class="sub">Média = total dos seis meses ÷ 6</div>
     <table class="diag-table"><thead><tr><th>Categoria</th>{cab}<th class="num">Média</th></tr></thead><tbody>{linhas}</tbody></table></div>
-    <div class="highlight-box"><div class="highlight-tag">Leitura</div><p><strong>Fixos</strong> (pró-labore, contabilidade, sistemas, plano de saúde, conselho) entram no fluxo pelo último valor pago enquanto não são lançados no Omie. <strong>ISS</strong> e <strong>IRPJ/CSLL</strong> variam com o faturamento — no fluxo aparecem marcados como estimativa até a guia sair. O <strong>IRPFm</strong> (IRRF sobre lucros) entra por um valor fixo mensal. <strong>Distribuição de lucros</strong> depende da decisão dos sócios e fica fora da projeção.</p></div>"""
+    <div class="highlight-box"><div class="highlight-tag">Leitura</div><p><strong>Fixos</strong> (pró-labore, contabilidade, sistemas, plano de saúde, conselho) entram no fluxo pelo último valor pago enquanto não são lançados no Omie. <strong>ISS</strong> e <strong>IRPJ/CSLL</strong> variam com o faturamento — no fluxo aparecem marcados como estimativa até a guia sair. O <strong>IRPFm</strong> (IRRF sobre lucros) entra por 10% do lucro distribuído no mês anterior. <strong>Distribuição de lucros</strong> depende da decisão dos sócios e fica fora da projeção.</p></div>"""
 
 
 def gerar(cfg, M, hoje, saida):
@@ -645,6 +653,9 @@ def gerar_painel(cfg, M, hoje, saida, D):
     ir = provisao_ir(D, M["tit"], hoje)
     var = [dict(r, val=f"proj. {br(ir[3]['total'])}", obs=f"4º tri, recebido até {dm(hoje)} + previsto · vence {ir[3]['venc']} · só projeção, não é a guia final (JFS)")
            if r["forn"].startswith("IRPJ") else r for r in cfg.get("recorrentes_variaveis", [])]
+    for r in var:
+        if r["forn"].startswith("IRPFm") and M["irpfm_prox"]:
+            r["val"] = br(M["irpfm_prox"])
     rec = sorted(rec + var, key=lambda r: r["dia"])
     contas = [dict(nome=cfg["contas"][s["conta"]]["nome"], cc=cfg["contas"][s["conta"]].get("cc", ""), obs=cfg["contas"][s["conta"]].get("obs", ""), v=s["valor"]) for s in cfg["saldos_documentados"]]
     yms = cfg["meses_faturamento"]

@@ -101,7 +101,7 @@
       "dia": 20,
       "forn": "IRPFm · IRRF sobre lucros distribuídos (cód. 1841)",
       "val": "210.000,00",
-      "obs": "projeção mensal fixa · dia 20 (útil anterior no fim de semana)",
+      "obs": "projeção: 10% do lucro distribuído no mês anterior · dia 20 (útil anterior no fim de semana)",
       "conta": "Inter",
       "tag": ""
     },

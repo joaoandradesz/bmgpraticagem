@@ -35,8 +35,51 @@
     "2026-11",
     "2026-12"
   ],
-  "fluxo_ate": "2026-12-31",
-  "saidas_fora_do_omie": [],
+  "fluxo_ate": "2027-01-31",
+  "saidas_fora_do_omie": [
+    {
+      "data": "2027-01-08",
+      "descricao": "Sul América",
+      "categoria": "Plano de saúde",
+      "valor": 12480.41
+    },
+    {
+      "data": "2027-01-11",
+      "descricao": "Conselho Nacional de Praticagem",
+      "categoria": "Conselho",
+      "valor": 13650.0
+    },
+    {
+      "data": "2027-01-20",
+      "descricao": "Pró-labore dos sócios (3×)",
+      "categoria": "Pró-labore",
+      "valor": 4328.07
+    },
+    {
+      "data": "2027-01-20",
+      "descricao": "JFS Contabilidade",
+      "categoria": "Contabilidade",
+      "valor": 2733.0
+    },
+    {
+      "data": "2027-01-20",
+      "descricao": "DARF DCTFWeb",
+      "categoria": "INSS (DCTFWeb)",
+      "valor": 1507.53
+    },
+    {
+      "data": "2027-01-20",
+      "descricao": "DARF IRRF 1708",
+      "categoria": "IRRF / DARF",
+      "valor": 67.22
+    },
+    {
+      "data": "2027-01-25",
+      "descricao": "ALL SYSTEM",
+      "categoria": "Sistemas",
+      "valor": 1025.78
+    }
+  ],
   "estimativas": {},
   "categorias": {
     "2.03.99": "Pró-labore",
@@ -52,7 +95,7 @@
     "2.08.99": "Distribuição de lucros",
     "2.05.04": "Tarifas bancárias"
   },
-  "fora_do_fluxo": "distribuições de lucros (decisão dos sócios), títulos vencidos em cobrança e o IRPJ/CSLL do 4º trimestre (vence em 31/01, ver projeção no painel)",
+  "fora_do_fluxo": "distribuições de lucros (decisão dos sócios), títulos vencidos em cobrança e notas ainda não emitidas",
   "recorrentes_variaveis": [
     {
       "dia": 20,

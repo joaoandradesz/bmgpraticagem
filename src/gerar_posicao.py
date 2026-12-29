@@ -79,6 +79,12 @@ def saldo_omie(conta, ate):
     return e.get("nSaldoAtual")
 
 
+def util_anterior(v):
+    while v.weekday() >= 5:  # ponytail: só fim de semana; feriado não é tratado
+        v -= dt.timedelta(days=1)
+    return v
+
+
 def ler_webpilot():
     """NFS-e → {cliente, navio, pedido, rps, emis, venc, liq}. Usa todas as exportações em entradas/webpilot/ (a mais nova prevalece)."""
     m, trib = {}, {}
@@ -165,6 +171,7 @@ def montar(cfg, D, hoje, saldos_omie):
             tag = "fora do Omie" if t.get("wp") else ("a confirmar" if t["prev"] < hoje else "")
             dias[max(t["prev"], d0 + dt.timedelta(days=1))]["ent"].append((t["cliente"] + (f" · {t['navio']}" if t["navio"] != "—" else "") + (f" <span class=\"pill pill-ab\" style=\"font-size:8px\">{tag}</span>" if tag else ""),
                                            f"NFSe {t['nf']}", t["aberto"]))
+    e_irpj = lambda c: bool({x["cCodCateg"] for x in c.get("aCodCateg") or []} & {"2.06.05", "2.06.06"})
     est = cfg.get("estimativas", {})
     catn = cfg.get("categorias", {})
     # ---- projeções de tributo (João, 30/11/2026): ISS = 5% do bruto FATURADO no mês, no dia 10 do mês seguinte,
@@ -201,23 +208,23 @@ def montar(cfg, D, hoje, saldos_omie):
                 continue
             bruto_m = ret_m = 0.0
             for t in tit:
-                if (t["emis"].year, t["emis"].month) != (ref.year, ref.month):
+                if (t["emis"].year, t["emis"].month) != (ref.year, ref.month) or not t.get("cat", "1.01").startswith("1.01"):
                     continue
-                c = por_id.get(t["id"])
-                if c and (c.get("nValorIR") or 0) > 0:
+                c = por_id.get(t["id"]); w = wp.get(t["nf"], {})
+                if w.get("bruto"):  # conferido: nov/26 dá 113.643,29 x 113.661,27 da guia paga
+                    bruto_m += w["bruto"]; ret_m += 0.05 * w["bruto"] if "ISS RF" in w["grupo"] else 0
+                elif c and (c.get("nValorIR") or 0) > 0:
                     bruto_m += c["nValorTitulo"]; ret_m += c.get("nValorISS") or 0
                 else:
                     b = t["liq"] * k_bru; bruto_m += b; ret_m += b * k_iss
             v_iss = round(pj["iss"]["aliquota"] * bruto_m - ret_m, 2)
             proj_meses[("2.06.07", venc.year, venc.month)] = round(pj["iss"]["aliquota"] * bruto_m - ret_m, 2)
-            dias[venc]["sai"].append((f"ISS {MESES[ref.month-1][:3]}/{ref:%y} · 5% de {br(bruto_m)} faturado − {br(ret_m)} retido <span class=\"pill pill-av\" style=\"font-size:8px\">projeção</span>",
+            dias[util_anterior(venc)]["sai"].append((f"ISS {MESES[ref.month-1][:3]}/{ref:%y} · 5% de {br(bruto_m)} faturado − {br(ret_m)} retido <span class=\"pill pill-av\" style=\"font-size:8px\">projeção</span>",
                                       "ISS", v_iss))
     if pj.get("irpfm"):
         m = d0.replace(day=1)
         while m <= fim:
-            v = m.replace(day=pj["irpfm"]["dia"])
-            while v.weekday() >= 5:
-                v -= dt.timedelta(days=1)
+            v = util_anterior(m.replace(day=pj["irpfm"]["dia"]))
             if d0 < v <= fim and not guia_real(cat_ir, v, m - dt.timedelta(days=1), "1841"):
                 proj_meses[(cat_ir, v.year, v.month)] = pj["irpfm"]["valor"]
                 dias[v]["sai"].append((f"IRPFm · IRRF 1841 sobre lucros <span class=\"pill pill-av\" style=\"font-size:8px\">projeção</span>", "IRRF / DARF", pj["irpfm"]["valor"]))
@@ -229,13 +236,23 @@ def montar(cfg, D, hoje, saldos_omie):
         v = d(c["dDtVenc"])
         if (c.get("cCodCateg"), v.year, v.month) in proj_meses and (c.get("cCodCateg") != cat_ir or "1841" in (c.get("observacao") or "")):
             continue  # guia do mesmo tributo no mesmo mês: vale a projeção
+        if e_irpj(c):
+            continue  # a recorrência do Omie repete a guia do 1º tri; no fluxo entra a projeção do trimestre
         v = max(v, hoje, d0 + dt.timedelta(days=1))  # em aberto depois do último extrato ainda vai sair do caixa: não pode sumir nem ficar num dia que já passou
         if d0 < v <= fim:
             nota = est.get(str(c["nCodTitulo"]))
             dias[v]["sai"].append((esc(cli.get(c["nCodCliente"], "?")) + (f" <span class=\"pill pill-av\" style=\"font-size:8px\">estimativa</span>" if nota else ""),
                                    catn.get(c.get("cCodCateg") or "", "Tributos" if nota else "Outros"), t["resumo"]["nValAberto"] or c["nValorTitulo"]))
-    for s in cfg.get("saidas_fora_do_omie", []):
-        if d0 < d(s["data"]) <= fim:
+    # despesa fixa ainda não lançada: sai daqui sozinha quando o Omie tiver título da mesma categoria no mesmo mês
+    no_cp = {(catn.get(t["cabecTitulo"].get("cCodCateg") or ""), t["cabecTitulo"]["dDtVenc"][3:]) for t in D["P"] if t["cabecTitulo"]["cStatus"] != "CANCELADO"}
+    fora = [s for s in cfg.get("saidas_fora_do_omie", []) if d(s["data"]) > d0 and (s["categoria"], d(s["data"]).strftime("%m/%Y")) not in no_cp]
+    # ponytail: provisao_ir só enxerga o ano de "hoje"; em janeiro/2027 precisa receber o ano do trimestre que vence
+    ir4 = provisao_ir(D, tit, hoje)[3]; v = util_anterior(d(ir4["venc"][6:] + "-" + ir4["venc"][3:5] + "-" + ir4["venc"][:2]))
+    ir_no_fluxo = d0 < v <= fim and not ir4["pago"]
+    if ir_no_fluxo:
+        dias[v]["sai"].append(("IRPJ + CSLL 4º tri <span class=\"pill pill-av\" style=\"font-size:8px\">projeção</span>", "IRPJ/CSLL · não é a guia final (JFS)", ir4["total"]))
+    for s in fora:
+        if d(s["data"]) <= fim:
             dias[d(s["data"])]["sai"].append((esc(s["descricao"]) + " <span class=\"pill pill-ab\" style=\"font-size:8px\">fora do Omie</span>", s["categoria"], s["valor"]))
     for x in D["L"]:  # realizado após o último extrato (ainda sem documento)
         dl = d(x["cabecalho"]["dDtLanc"])
@@ -255,10 +272,17 @@ def montar(cfg, D, hoje, saldos_omie):
             kp = (c.get("cCodCateg"), v.year, v.month)
             if kp in proj_meses and kp[0] == cat_ir and "1841" in (c.get("observacao") or ""):
                 continue  # IRPFm já está na agenda pela linha fixa do config
-            if {x["cCodCateg"] for x in c.get("aCodCateg") or []} & {"2.06.05", "2.06.06"}:
+            if e_irpj(c):
                 continue  # IRPJ/CSLL já está na agenda pela linha da projeção; a recorrência do Omie repete a guia antiga
             cp_prox.append(dict(dia=v.day, forn=cli.get(c["nCodCliente"], "?"), v=proj_meses.get(kp, c["nValorTitulo"]), cat=catn.get(c.get("cCodCateg") or "", "Outros") + (" · projeção 5% do faturado" if kp in proj_meses else ""),
                                 conta=cfg["contas"].get(str(c.get("nCodCC")), {}).get("nome", "—"), est=str(c["nCodTitulo"]) in est))
+
+    for s in fora:
+        if (d(s["data"]).year, d(s["data"]).month) == (prox.year, prox.month):
+            cp_prox.append(dict(dia=d(s["data"]).day, forn=s["descricao"], v=s["valor"], cat=s["categoria"] + " · a lançar no Omie", conta="Inter", est=False))
+    iss_prox = proj_meses.get(("2.06.07", prox.year, prox.month))
+    if iss_prox and not any(r["cat"].startswith("ISS") for r in cp_prox):
+        cp_prox.append(dict(dia=util_anterior(prox.replace(day=pj["iss"]["dia"])).day, forn="ISS Ipojuca", v=iss_prox, cat="ISS · projeção 5% do faturado", conta="Inter", est=False))
 
     fluxo, saldo = [], caixa0
     for dia in sorted(dias):
@@ -309,7 +333,7 @@ def montar(cfg, D, hoje, saldos_omie):
         if (dl.year, dl.month) in hm:
             hist[catn.get(cat, "Outros")][(dl.year, dl.month)] += x["cabecalho"]["nValorLanc"]
 
-    return dict(cp_prox=cp_prox, prox=prox, tit=tit, d0=d0, fim=fim, caixa0=caixa0, meses=meses, fluxo=fluxo, vencidos=vencidos, banco=banco_por_tit,
+    return dict(ir_no_fluxo=ir_no_fluxo, cp_prox=cp_prox, prox=prox, tit=tit, d0=d0, fim=fim, caixa0=caixa0, meses=meses, fluxo=fluxo, vencidos=vencidos, banco=banco_por_tit,
                 baixar=baixar, bol_arq=bol_arq, concil=concil, hist=hist, hm=hm, wp_meses=sorted({k for k in wp}))
 
 
@@ -478,7 +502,7 @@ def secao_fluxo(M, cfg):
     <h2 class="editorial">O caixa dia a dia <span class="light">até</span><br><span class="orange">{M['fim'].day:02d} de {MESES[M['fim'].month-1]}.</span></h2>
     <p class="lede">Clique em cada dia para abrir entradas e saídas. Saldo inicial = extratos de {M['d0'].strftime('%d/%m/%Y')}, únicos documentos de banco disponíveis: {sd}.</p>
     <div class="highlight-box"><div class="highlight-tag">Como a previsão foi montada</div>
-    <p>Entradas: títulos em aberto no Omie pela data de previsão (boleto) — os marcados <strong>a confirmar</strong> já venceram depois do último extrato. Saídas: contas a pagar do Omie, que refletem os pagamentos recorrentes do histórico (seção seguinte), e as guias de imposto ainda <strong>fora do Omie</strong>. Fora do fluxo: {esc(cfg['fora_do_fluxo'])}.</p></div>
+    <p>Entradas: títulos em aberto no Omie pela data de previsão (boleto) — os marcados <strong>a confirmar</strong> já venceram depois do último extrato. Saídas: contas a pagar do Omie, despesas fixas ainda <strong>fora do Omie</strong> pelo último valor pago, e projeções de ISS, IRPFm e IRPJ/CSLL. Entram só notas já emitidas. Fora do fluxo: {esc(cfg['fora_do_fluxo'])}.</p></div>
     <div class="fluxo-head"><div></div><div>Dia</div><div class="num">Entradas</div><div class="num">Saídas</div><div class="num">Variação</div><div class="num">Saldo projetado</div></div>
     <div class="saldo-inicial"><div></div><div>Saldo inicial · Itaú + Inter · {M['d0'].strftime('%d/%m/%Y')} (extratos)</div><div class="num" style="color:var(--orange);font-size:14px">R$ {br(M['caixa0'])}</div></div>
     {''.join(rows)}
@@ -520,7 +544,7 @@ def secao_historico(M):
     <p class="lede">Saídas realizadas por categoria nos últimos seis meses fechados (Itaú + Inter, sem transferências entre contas). É daqui que saem os valores recorrentes do fluxo e os alertas de itens variáveis.</p>
     <div class="diag-section"><h3>Saídas por categoria · R$</h3><div class="sub">Média = total dos seis meses ÷ 6</div>
     <table class="diag-table"><thead><tr><th>Categoria</th>{cab}<th class="num">Média</th></tr></thead><tbody>{linhas}</tbody></table></div>
-    <div class="highlight-box"><div class="highlight-tag">Leitura</div><p><strong>Fixos</strong> (pró-labore, contabilidade, sistemas, plano de saúde, conselho) já estão cadastrados como recorrência no Omie. <strong>ISS</strong> e <strong>IRPJ/CSLL</strong> variam com o faturamento — no fluxo aparecem marcados como estimativa até a guia sair. <strong>Distribuição de lucros</strong> e o IRRF sobre ela dependem da decisão dos sócios e ficam fora da projeção.</p></div>"""
+    <div class="highlight-box"><div class="highlight-tag">Leitura</div><p><strong>Fixos</strong> (pró-labore, contabilidade, sistemas, plano de saúde, conselho) entram no fluxo pelo último valor pago enquanto não são lançados no Omie. <strong>ISS</strong> e <strong>IRPJ/CSLL</strong> variam com o faturamento — no fluxo aparecem marcados como estimativa até a guia sair. O <strong>IRPFm</strong> (IRRF sobre lucros) entra por um valor fixo mensal. <strong>Distribuição de lucros</strong> depende da decisão dos sócios e fica fora da projeção.</p></div>"""
 
 
 def gerar(cfg, M, hoje, saida):
@@ -629,7 +653,7 @@ def gerar_painel(cfg, M, hoje, saida, D):
                  meses=meses, tit=tit, days=dias, rec=rec,
                  baixar=[dict(venc=b["venc"].isoformat(), pagador=b["pagador"], rps=b["rps"], nn=b["nn"], nf=t["nf"][-4:], receb=t["receb"].isoformat() if t["receb"] else None, valor=b["valor"]) for b, t in M["baixar"]],
                  concil=[dict(conta=c["conta"], data=c["data"].isoformat(), banco=c["banco"], omie=c["omie"] or 0, pend=c["pend"]) for c in M["concil"]],
-                 ir=ir, ultimo=M["fluxo"][-1]["saldo"] if M["fluxo"] else M["caixa0"])
+                 ir=ir, irNoFluxo=M["ir_no_fluxo"], ultimo=M["fluxo"][-1]["saldo"] if M["fluxo"] else M["caixa0"])
     chips = '<button class="chip" data-f="m" data-v="" aria-pressed="true">' + " + ".join(m[1] for m in meses) + '</button>' + "".join(
         f'<button class="chip" data-f="m" data-v="{m[0]}" aria-pressed="false">{m[1]}</button>' for m in meses)
     docs = " e ".join(f'{cfg["contas"][s["conta"]]["nome"]} {dm(d(s["data"]))}' for s in cfg["saldos_documentados"])

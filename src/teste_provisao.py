@@ -12,4 +12,8 @@ n = {l["nIdLancCC"] for t in D["R"] for l in t.get("lancamentos", [])}  # um cr√
 soltos = [x for x in D["L"] if x["cabecalho"]["dDtLanc"][3:] in ("10/2026", "11/2026", "12/2026") and x["diversos"]["cNatureza"] == "R"
           and str(x["detalhes"].get("cCodCateg") or "").startswith("1.01") and x["nCodLanc"] not in n]
 assert not soltos, f"{len(soltos)} recebimentos fora das baixas (foi o que dobrou as NFS-e 414 e 415 em 09/12)"
+import gerar_posicao as G
+w = [x for x in G.ler_webpilot().values() if (x["emis"].year, x["emis"].month) == (2026, 11)]
+iss = 0.05 * sum(x["bruto"] for x in w if "ISS RF" not in x["grupo"])
+assert abs(iss - 113661.27) < 20, iss  # guia de ISS paga em 10/12/2026
 print("ok", q[3]["total"])

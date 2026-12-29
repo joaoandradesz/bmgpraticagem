@@ -229,8 +229,7 @@ def montar(cfg, D, hoje, saldos_omie):
         v = d(c["dDtVenc"])
         if (c.get("cCodCateg"), v.year, v.month) in proj_meses and (c.get("cCodCateg") != cat_ir or "1841" in (c.get("observacao") or "")):
             continue  # guia do mesmo tributo no mesmo mês: vale a projeção
-        if v > d0:
-            v = max(v, hoje)  # vencida e não paga ainda vai sair do caixa: não pode ficar num dia que já passou
+        v = max(v, hoje, d0 + dt.timedelta(days=1))  # em aberto depois do último extrato ainda vai sair do caixa: não pode sumir nem ficar num dia que já passou
         if d0 < v <= fim:
             nota = est.get(str(c["nCodTitulo"]))
             dias[v]["sai"].append((esc(cli.get(c["nCodCliente"], "?")) + (f" <span class=\"pill pill-av\" style=\"font-size:8px\">estimativa</span>" if nota else ""),

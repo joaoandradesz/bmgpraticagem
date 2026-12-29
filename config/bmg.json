@@ -14,21 +14,20 @@
       "nome": "Inter",
       "detalhe": "Inter · ag 0001 · c/c 32069190-0",
       "cc": "0001",
-      "obs": "Recebe Petrobras e TEDs · sai a maior parte dos pagamentos",
-      "extrato_ate": "2026-12-29"
+      "obs": "Recebe Petrobras e TEDs · sai a maior parte dos pagamentos"
     }
   },
   "saldos_documentados": [
     {
       "conta": "1922566704",
-      "data": "2026-12-23",
-      "valor": 193337.56,
-      "documento": "Extrato Itau BMG 8907_987831_23-12-2026.pdf"
+      "data": "2026-12-29",
+      "valor": 955936.63,
+      "documento": "Entradas_Saidas_ag8907cc987831_29-12-26.pdf"
     },
     {
       "conta": "1806390885",
-      "data": "2026-12-23",
-      "valor": 1043540.97,
+      "data": "2026-12-29",
+      "valor": 1068953.8,
       "documento": "Extrato-29-11-2026-a-29-12-2026-PDF.pdf"
     }
   ],

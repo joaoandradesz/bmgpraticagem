@@ -81,16 +81,23 @@ def saldo_omie(conta, ate):
 
 def ler_webpilot():
     """NFS-e → {cliente, navio, pedido, rps, emis, venc, liq}. Usa todas as exportações em entradas/webpilot/ (a mais nova prevalece)."""
-    m = {}
+    m, trib = {}, {}
     for arq in sorted(glob.glob(str(RAIZ / "entradas" / "webpilot" / "*.xlsx"))):
         ws = openpyxl.load_workbook(arq, data_only=True).active
         rows = list(ws.iter_rows(values_only=True))
         h = next(i for i, r in enumerate(rows) if r and r[0] == "Número")
         col = {c: i for i, c in enumerate(rows[h])}
         for r in rows[h + 1:]:
-            if r and r[col["NFSe"]]:
+            if r and r[col["NFSe"]] and "Situação" in col and r[col["Situação"]] == "Cancelado":
+                m.pop(str(r[col["NFSe"]]), None)  # nota cancelada sai mesmo que uma exportação antiga a traga em aberto
+            elif r and r[col["NFSe"]]:
                 m[str(r[col["NFSe"]])] = {"cliente": r[col["Cliente"]], "navio": r[col["Navio"]], "pedido": r[col["Pedido(s)"]], "rps": str(r[col["Número"]]),
                                           "emis": r[col["Dt Emissão"]].date(), "venc": r[col["Dt Vencimento"]].date(), "liq": float(r[col["Vl.Liquido"]])}
+                if "Grupo Tributos" in col:
+                    trib[str(r[col["NFSe"]])] = {"bruto": float(r[col["Vl.Bruto"]]), "grupo": r[col["Grupo Tributos"]]}
+    for nf, t in trib.items():  # nem toda exportação traz bruto e tributos: vale a última que trouxe
+        if nf in m:
+            m[nf].update(t)
     return m
 
 
@@ -222,6 +229,8 @@ def montar(cfg, D, hoje, saldos_omie):
         v = d(c["dDtVenc"])
         if (c.get("cCodCateg"), v.year, v.month) in proj_meses and (c.get("cCodCateg") != cat_ir or "1841" in (c.get("observacao") or "")):
             continue  # guia do mesmo tributo no mesmo mês: vale a projeção
+        if v > d0:
+            v = max(v, hoje)  # vencida e não paga ainda vai sair do caixa: não pode ficar num dia que já passou
         if d0 < v <= fim:
             nota = est.get(str(c["nCodTitulo"]))
             dias[v]["sai"].append((esc(cli.get(c["nCodCliente"], "?")) + (f" <span class=\"pill pill-av\" style=\"font-size:8px\">estimativa</span>" if nota else ""),
@@ -233,7 +242,10 @@ def montar(cfg, D, hoje, saldos_omie):
         dl = d(x["cabecalho"]["dDtLanc"])
         if dl > d0 and x["cabecalho"]["nCodCC"] in map(int, cfg["contas"]) and x["diversos"].get("cOrigem") not in ("BAXR", "BAXP", "TRAR", "TRAP"):
             k = "ent" if x["diversos"]["cNatureza"] == "R" else "sai"
-            dias[dl][k].append((esc(x["detalhes"].get("cObs", ""))[:50] + " <span class=\"pill pill-av\" style=\"font-size:8px\">realizado s/ extrato</span>", "Omie", x["cabecalho"]["nValorLanc"]))
+            ate = cfg["contas"][str(x["cabecalho"]["nCodCC"])].get("extrato_ate")  # conta com extrato mais novo que o d0 comum
+            sel = "realizado" if ate and dl <= d(ate) else "realizado s/ extrato"
+            txt = re.sub(r"(Distribuicao de lucros).*", r"\1", x["detalhes"].get("cObs", ""))  # página pública: sem nome de sócio
+            dias[dl][k].append((esc(txt)[:50] + f" <span class=\"pill pill-av\" style=\"font-size:8px\">{sel}</span>", "Omie", x["cabecalho"]["nValorLanc"]))
 
     prox = (hoje.replace(day=28) + dt.timedelta(days=5)).replace(day=1)
     cp_prox = []
@@ -244,6 +256,8 @@ def montar(cfg, D, hoje, saldos_omie):
             kp = (c.get("cCodCateg"), v.year, v.month)
             if kp in proj_meses and kp[0] == cat_ir and "1841" in (c.get("observacao") or ""):
                 continue  # IRPFm já está na agenda pela linha fixa do config
+            if {x["cCodCateg"] for x in c.get("aCodCateg") or []} & {"2.06.05", "2.06.06"}:
+                continue  # IRPJ/CSLL já está na agenda pela linha da projeção; a recorrência do Omie repete a guia antiga
             cp_prox.append(dict(dia=v.day, forn=cli.get(c["nCodCliente"], "?"), v=proj_meses.get(kp, c["nValorTitulo"]), cat=catn.get(c.get("cCodCateg") or "", "Outros") + (" · projeção 5% do faturado" if kp in proj_meses else ""),
                                 conta=cfg["contas"].get(str(c.get("nCodCC")), {}).get("nome", "—"), est=str(c["nCodTitulo"]) in est))
 
@@ -312,8 +326,20 @@ def montar(cfg, D, hoje, saldos_omie):
 # ainda por receber entra pela previsão dos títulos a receber (marcado "previsto").
 VENC_IR = {1: "30/04", 2: "31/07", 3: "31/10", 4: "31/01"}
 LIM_LC224 = 1250000.0
+def com_retencao(t, wp):
+    """Título lançado no Omie pelo líquido: devolve com o bruto e as retenções da nota no Webpilot."""
+    c = t["cabecTitulo"]; w = wp.get(c.get("cNumDocFiscal") or "", {})
+    if (c.get("nValorIR") or 0) > 0 or not w.get("bruto") or w["bruto"] - w["liq"] < 0.01 or abs(w["liq"] - c["nValorTitulo"]) > 1:
+        return t
+    b = w["bruto"]; ir = round(b * (0.048 if w["grupo"].startswith("Fat.Pet") else 0.015), 2); cs = round(b * 0.01, 2)
+    # ponytail: PIS, COFINS e ISS vão somados em nValorPIS; aqui só IR e CSLL são usados em separado
+    return dict(t, cabecTitulo=dict(c, nValorTitulo=b, nValorIR=ir, nValorCSLL=cs, nValorPIS=round(b - w["liq"] - ir - cs, 2)))
+
+
 def provisao_ir(D, tit, hoje):
     ano = hoje.year
+    wp = ler_webpilot()
+    D = dict(D, R=[com_retencao(t, wp) for t in D["R"]])
     reten = lambda c: sum(c.get(k) or 0 for k in ("nValorIR", "nValorCSLL", "nValorPIS", "nValorCOFINS", "nValorINSS", "nValorISS"))
     com = [t["cabecTitulo"] for t in D["R"] if t["cabecTitulo"]["cStatus"] != "CANCELADO" and d(t["cabecTitulo"]["dDtEmissao"]).year == ano
            and (t["cabecTitulo"].get("nValorIR") or 0) > 0]

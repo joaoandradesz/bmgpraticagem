@@ -14,21 +14,22 @@
       "nome": "Inter",
       "detalhe": "Inter · ag 0001 · c/c 32069190-0",
       "cc": "0001",
-      "obs": "Recebe Petrobras e TEDs · sai a maior parte dos pagamentos"
+      "obs": "Recebe Petrobras e TEDs · sai a maior parte dos pagamentos",
+      "extrato_ate": "2026-12-29"
     }
   },
   "saldos_documentados": [
     {
       "conta": "1922566704",
-      "data": "2026-12-09",
-      "valor": 1048899.69,
-      "documento": "Entradas_Saidas_ag8907cc987831_09-12-26.pdf"
+      "data": "2026-12-23",
+      "valor": 193337.56,
+      "documento": "Extrato Itau BMG 8907_987831_23-12-2026.pdf"
     },
     {
       "conta": "1806390885",
-      "data": "2026-12-09",
-      "valor": 1689488.06,
-      "documento": "Extrato-11-09-2026-a-09-12-2026-PDF.pdf"
+      "data": "2026-12-23",
+      "valor": 1043540.97,
+      "documento": "Extrato-29-11-2026-a-29-12-2026-PDF.pdf"
     }
   ],
   "meses_faturamento": [
@@ -76,7 +77,7 @@
       "lbl": "var.",
       "forn": "Distribuição de lucros",
       "val": "decisão dos sócios",
-      "obs": "ago: 765 mil/sócio · set: 630 mil/sócio · out: 300 mil/sócio (04/10) · dez: 300 mil/sócio (01/12) · fora do fluxo",
+      "obs": "ago: 765 mil/sócio · set: 630 mil/sócio · out: 300 mil/sócio (04/10) · dez: 1,2 mi/sócio (01, 11, 21 e 29/12) · fora do fluxo",
       "conta": "Inter",
       "tag": "ext"
     }
